@@ -1876,7 +1876,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     end_date: "",
     start_time: "",
     end_time: "",
-    notes: ""
+    notes: "",
+    materials_to_prepare: ""
   };
 
   const [view,setView]=useState("month");
@@ -1958,7 +1959,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       end_date: item.end_date || item.start_date || "",
       start_time: item.start_time || "",
       end_time: item.end_time || "",
-      notes: item.notes || ""
+      notes: item.notes || "",
+      materials_to_prepare: item.materials_to_prepare || ""
     });
     setShowForm(true);
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
@@ -2007,7 +2009,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       start_time: form.start_time || null,
       end_time: form.end_time || null,
       color: projectColor(form.project_id),
-      notes: form.notes
+      notes: form.notes,
+      materials_to_prepare: form.materials_to_prepare
     };
 
     if (editing) {
@@ -2145,7 +2148,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
             </div>
 
             <div className="md:col-span-2 xl:col-span-3"><Field label="Notes"><Textarea value={form.notes} onChange={(e: any) => setForm({ ...form, notes: e.target.value })} /></Field></div>
-            <div className="md:col-span-2 xl:col-span-3 space-y-2"><h3 className="font-black">Prestations à réaliser (facultatif)</h3>{editing?.task_group&&<p className="text-sm">Les prestations collectives sont partagées avec les autres salariés de cette intervention.</p>}{draftTasks.map((t,i)=><div key={t.id} className="flex flex-wrap gap-2 rounded-xl border p-2"><Input value={t.label} placeholder="Prestation" onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,label:e.target.value}:x))}/><Select value={t.employee_id||""} onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,employee_id:e.target.value||null}:x))}><option value="">Collective</option>{employees.filter((e:any)=>form.employee_ids.includes(e.id)|| (editing?.task_group&&planning.some((p:any)=>p.task_group===editing.task_group&&p.employee_id===e.id))).map((e:any)=><option key={e.id} value={e.id}>Individuelle – {e.firstname} {e.lastname}</option>)}</Select><Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>old.filter((_,j)=>j!==i))}>Supprimer</Button></div>)}<Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>[...old,{id:crypto.randomUUID(),label:"",employee_id:null}])}>+ Ajouter une prestation</Button></div>
+            <div className="md:col-span-2 xl:col-span-3"><Field label="Matériel à prévoir"><Textarea value={form.materials_to_prepare} onChange={(e: any) => setForm({ ...form, materials_to_prepare: e.target.value })} placeholder="Matériel, quantités et outillage" /></Field></div><div className="md:col-span-2 xl:col-span-3 space-y-2"><h3 className="font-black">Prestations à réaliser (facultatif)</h3>{editing?.task_group&&<p className="text-sm">Les prestations collectives sont partagées avec les autres salariés de cette intervention.</p>}{draftTasks.map((t,i)=><div key={t.id} className="flex flex-wrap gap-2 rounded-xl border p-2"><Input value={t.label} placeholder="Prestation" onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,label:e.target.value}:x))}/><Select value={t.employee_id||""} onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,employee_id:e.target.value||null}:x))}><option value="">Collective</option>{employees.filter((e:any)=>form.employee_ids.includes(e.id)|| (editing?.task_group&&planning.some((p:any)=>p.task_group===editing.task_group&&p.employee_id===e.id))).map((e:any)=><option key={e.id} value={e.id}>Individuelle – {e.firstname} {e.lastname}</option>)}</Select><Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>old.filter((_,j)=>j!==i))}>Supprimer</Button></div>)}<Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>[...old,{id:crypto.randomUUID(),label:"",employee_id:null}])}>+ Ajouter une prestation</Button></div>
             <div className="flex flex-wrap gap-2 md:col-span-2 xl:col-span-3">
               <Button>{editing ? "Enregistrer la modification" : "Ajouter au planning"}</Button>
               <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setEditing(null); setForm(emptyForm); }}>Annuler</Button>
