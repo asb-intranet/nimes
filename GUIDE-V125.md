@@ -1,0 +1,1 @@
+V125 : vue salariés par défaut, vue chantiers, regroupement mensuel par chantier et dates identiques, fiche latérale, indicateurs et week-ends optionnels. Aucun SQL. Les modifications utilisent le formulaire existant. Glisser-déposer et redimensionnement non inclus. Les chevauchements sont indicatifs, sans analyse horaire.

@@ -1880,7 +1880,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     materials_to_prepare: ""
   };
 
-  const [view,setView]=useState("month");
+  const [view,setView]=useState("week");
+  const [weekends,setWeekends]=useState(false);
+  const [detail,setDetail]=useState<any[]>([]);
   const [taskRows,setTaskRows]=useState<any[]>([]);
   const [draftTasks,setDraftTasks]=useState<any[]>([]);
   const [weekEmployee,setWeekEmployee]=useState<any>(null);
@@ -2068,6 +2070,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     });
   }
 
+  const shownDays=weekends?week:week.slice(0,5);
+  const weekRows=Array.from(new Map(week.flatMap(d=>eventsForDate(d)).map((p:any)=>[p.id,p])).values()) as any[];
+  const siteIds=Array.from(new Set(weekRows.map(p=>p.project_id)));
   const monthWeeks = Array.from({ length: 6 }, (_, w) => month.slice(w * 7, w * 7 + 7));
 
   function compactMonthEventsForWeek(weekDays: Date[]) {
@@ -2084,8 +2089,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       if (employeeFilter !== "all" && p.employee_id !== employeeFilter) return;
       if (term && !`${project?.name || p.project_name_snapshot || ""} ${project?.client || ""} ${project?.address || ""} ${p.title || ""}`.toLowerCase().includes(term)) return;
 
-      const key = `${p.id}`;
-      if (!grouped[key]) grouped[key] = { ...p, employee_ids: [], start_date: start, end_date: end };
+      const key = JSON.stringify([p.project_id,p.title,start,end,p.start_time,p.end_time]);
+      if (!grouped[key]) grouped[key] = { ...p, employee_ids: [], rows: [], start_date: start, end_date: end };
+      grouped[key].rows.push(p);
       if (p.employee_id && !grouped[key].employee_ids.includes(p.employee_id)) grouped[key].employee_ids.push(p.employee_id);
     });
 
@@ -2216,8 +2222,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <Section title="Planning simple" subtitle="Une couleur = un chantier. Les salariés prennent automatiquement la couleur du chantier." />
-        <div className="flex gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Semaine</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={openCreatePlanning}>+ Créer planning</Button></div>
+        <Section title="Planning des équipes" subtitle="Une couleur = un chantier. Les salariés prennent automatiquement la couleur du chantier." />
+        <div className="flex gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={openCreatePlanning}>+ Créer planning</Button></div>
       </div>
 
 
@@ -2240,7 +2246,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       {view==="month"&&<Card className="mb-5 overflow-hidden p-3 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[10px] font-black uppercase text-slate-500 sm:text-xs">Agenda mensuel type Google</p>
+            <p className="text-[10px] font-black uppercase text-slate-500 sm:text-xs">Vue mensuelle · chantiers regroupés</p>
             <h3 className="text-lg font-black capitalize sm:text-xl">{monthLabel}</h3>
           </div>
           <div className="flex flex-wrap gap-1 sm:gap-2">
@@ -2261,7 +2267,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
               const visibleEvents = weekEvents;
               const hiddenCount = weekEvents.length - visibleEvents.length;
               return (
-                <div key={weekIndex} className="relative" style={{height:Math.max(128,48+weekEvents.length*24)}}>
+                <div key={weekIndex} className="relative" style={{height:Math.max(128,48+(Math.max(-1,...weekEvents.map((e:any)=>e.lane))+1)*34)}}>
                   <div className="absolute inset-0 grid grid-cols-7">
                     {weekDays.map((day) => {
                       const key = formatDate(day);
@@ -2278,21 +2284,21 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                   <div className="absolute left-0 right-0 top-7 sm:top-8">
                     {visibleEvents.map((e: any) => {
                       const bg = projectColor(e.project_id);
-                      const textColor = "#0f172a";
+                      const textColor = isLightColor(bg)?"#0f172a":"#ffffff";
                       const left = `${(e.startIndex / 7) * 100}%`;
                       const width = `${((e.endIndex - e.startIndex + 1) / 7) * 100}%`;
-                      const top = `${e.lane * 24}px`;
+                      const top = `${e.lane * 34}px`;
                       const names = (e.employee_ids || []).map((id: string) => employeeName(id).split(" ")[0]).join(", ");
                       return (
                         <button
                           key={`${e.project_id}-${e.title}-${e.start_date}-${e.end_date}-${e.lane}`}
                           type="button"
-                          onClick={() => {setWeekEmployee(e.employee_id);setWeekDate(weekDays[0]);}}
-                          className="absolute h-5 truncate rounded-lg border border-black/10 px-2 text-left text-[10px] font-black leading-5 shadow-md sm:h-6 sm:rounded-xl sm:px-3 sm:text-[12px] sm:leading-6"
+                          onClick={() => setDetail(e.rows)}
+                          className="absolute h-8 truncate rounded-md border border-black/10 px-2 text-left text-xs font-bold"
                           style={{ left, width, top, background: bg, color: textColor, boxShadow: "0 6px 14px rgba(15,23,42,.18)" }}
                           title={`${projectNameLocal(e.project_id, e)} · ${e.title || "Planning"}${names ? ` · ${names}` : ""}`}
                         >
-                          {projectNameLocal(e.project_id, e)} · {names}
+                          {projectNameLocal(e.project_id, e)} · {e.employee_ids.length} sal. · {names}
                         </button>
                       );
                     })}
@@ -2305,11 +2311,14 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
         </div>
       </Card>}
 
+      {(view==="week"||view==="sites")&&<div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[["Salariés planifiés",new Set(weekRows.map(p=>p.employee_id)).size],["Chantiers",siteIds.length],["Jours sans affectation",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>!eventsForEmployeeAndDate(e.id,d).length).length,0)],["Chevauchements potentiels",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>eventsForEmployeeAndDate(e.id,d).length>1).length,0)]].map(([label,n])=><div key={label} className="rounded-xl border bg-white p-4"><div className="text-xs font-bold text-slate-500">{label}</div><div className="text-2xl font-black text-slate-900">{n}</div></div>)}</div>}
+      {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)} · {p.title}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
+      {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label></div>}
       {view==="week"&&<div className="overflow-x-auto rounded-3xl border bg-white shadow-sm">
         <div className="min-w-[980px]">
-          <div className="grid grid-cols-[190px_repeat(7,1fr)] border-b bg-slate-50">
+          <div className="grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
             <div className="p-4 text-sm font-black text-slate-600">Salarié</div>
-            {week.map((day) => (
+            {shownDays.map((day) => (
               <div key={formatDate(day)} className="border-l p-4 text-center">
                 <div className="text-sm font-black capitalize">{day.toLocaleDateString("fr-FR", { weekday: "short" })}</div>
                 <div className="text-xs text-slate-500">{formatDisplayDate(day)}</div>
@@ -2318,31 +2327,29 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           </div>
 
           {orderedEmployees.map((emp: any) => (
-            <div key={emp.id} className="grid min-h-32 grid-cols-[190px_repeat(7,1fr)] border-b last:border-b-0">
+            <div key={emp.id} className="grid border-b last:border-b-0" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
               <div className="sticky left-0 z-10 border-r bg-white p-4">
                 <button className="font-black underline" onClick={()=>{setWeekEmployee(emp.id);setWeekDate(weekStart)}}>{emp.firstname}</button>
                 <div className="text-sm text-slate-500">{emp.lastname}</div>
               </div>
-              {week.map((day) => {
+              {shownDays.map((day) => {
                 const dayEvents = eventsForEmployeeAndDate(emp.id, day);
                 return (
-                  <div key={`${emp.id}-${formatDate(day)}`} className="min-h-32 border-l p-2">
-                    <div className="space-y-2">
+                  <div key={`${emp.id}-${formatDate(day)}`} className="min-h-16 border-l p-2">
+                    <div className="space-y-1">
+                      {dayEvents.length===0&&<span className="text-xs text-slate-400">—</span>}{dayEvents.length>1&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
                       {dayEvents.map((e: any) => {
                         const bg = projectColor(e.project_id);
-                        const textColor = "#0f172a";
+                        const textColor = isLightColor(bg)?"#0f172a":"#ffffff";
                         return (
-                          <div key={e.id} className="rounded-2xl border border-black/10 p-3 text-left shadow-md" style={{ background: bg, color: textColor }}>
-                            <button type="button" onClick={() => {setWeekEmployee(e.employee_id);setWeekDate(weekStart);}} className="block w-full text-left">
+                          <div key={e.id} className="rounded-lg border border-black/10 p-2 text-left" style={{ background: bg, color: textColor }}>
+                            <button type="button" onClick={() => setDetail([e])} className="block w-full text-left">
                               <div className="text-sm font-black leading-tight">{projectNameLocal(e.project_id, e)}</div>
                               <div className="mt-1 text-xs opacity-90">{e.title}</div>
                               <div className="mt-1 text-[11px] opacity-80">{projectAddress(e.project_id)}</div>
                               {(e.start_time || e.end_time) && <div className="mt-2 text-xs font-black">{e.start_time || ""}{e.end_time ? ` - ${e.end_time}` : ""}</div>}
                             </button>
-                            <div className="mt-3 flex gap-1">
-                              <button className="rounded-xl bg-white/70 px-2 py-1 text-[11px] font-black text-slate-950 shadow-sm" onClick={() => openEditPlanning(e)}>Modifier</button>
-                              <button className="rounded-xl bg-white/70 px-2 py-1 text-[11px] font-black text-slate-950 shadow-sm" onClick={() => deletePlanning(e)}>Suppr.</button>
-                            </div>
+
                           </div>
                         );
                       })}
@@ -2356,6 +2363,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           {orderedEmployees.length === 0 && <div className="p-8 text-center text-sm text-slate-500">Aucun salarié à afficher.</div>}
         </div>
       </div>}
+      {detail.length>0&&<div className="fixed inset-0 z-50 bg-black/30" onClick={()=>setDetail([])}><section role="dialog" aria-modal="true" className="absolute right-0 top-0 h-full w-full max-w-xl overflow-auto bg-white p-5 shadow-xl" onClick={e=>e.stopPropagation()}><div className="flex justify-between gap-2"><h2 className="text-xl font-black">{projectNameLocal(detail[0].project_id,detail[0])}</h2><Button variant="secondary" onClick={()=>setDetail([])}>Fermer</Button></div>{detail.map(p=>{const tasks=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===p.employee_id));return <div key={p.id} className="mt-4 rounded-xl border p-4"><b>{employeeName(p.employee_id)} · {p.title}</b><p className="text-sm">{formatDisplayRange(p.start_date,p.end_date)}</p><p className="my-2 text-sm font-bold">{tasks.filter(t=>t.done_at).length}/{tasks.length} prestations réalisées</p>{tasks.map(t=><div key={t.id} className="border-t py-2 text-sm"><span className={t.done_at?"text-green-700":"text-slate-600"}>{t.done_at?"✓":"○"}</span> {t.label}{t.materials_to_prepare&&<div className="mt-1 whitespace-pre-wrap rounded bg-amber-50 p-2">Matériel : {t.materials_to_prepare}</div>}</div>)}<div className="mt-3 flex gap-2"><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p)}}>Modifier</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p)}}>Supprimer</Button></div></div>})}</section></div>}
       {weekEmployee&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={()=>setWeekEmployee(null)}><section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5" onClick={e=>e.stopPropagation()}><div className="flex justify-between"><h2 className="text-xl font-black">{employeeName(weekEmployee)} – semaine du {formatDisplayDate(startOfWeek(weekDate))}</h2><Button variant="secondary" onClick={()=>setWeekEmployee(null)}>Fermer</Button></div>{planning.filter((p:any)=>p.employee_id===weekEmployee&&p.start_date<=formatDate(addDays(startOfWeek(weekDate),6))&&(p.end_date||p.start_date)>=formatDate(startOfWeek(weekDate))).map((p:any)=>{const list=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===weekEmployee));return <div key={p.id} className="my-3 rounded-xl border p-3"><b>{projectNameLocal(p.project_id,p)} – {p.title}</b><p>{list.filter(t=>t.done_at).length}/{list.length} réalisées</p>{list.map(t=><label key={t.id} className="flex gap-2 border-t py-2"><input type="checkbox" checked={!!t.done_at} onChange={async e=>{const r=await supabase.from("asb_tasks").update({done_at:e.target.checked?new Date().toISOString():null,done_by:null}).eq("id",t.id);if(r.error)alert(r.error.message);else await loadTasks()}}/>{t.label} <small>{t.employee_id?"Individuelle":"Collective"}{t.done_by?` · ${employeeName(t.done_by)}`:""}</small></label>)}<Button variant="secondary" onClick={()=>{setWeekEmployee(null);openEditPlanning(p)}}>Modifier</Button></div>})}</section></div>}
     </div>
   );
