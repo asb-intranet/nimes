@@ -1882,6 +1882,28 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
   const [view,setView]=useState("week");
   const [weekends,setWeekends]=useState(false);
+  const dragRef=useRef<any>(null);
+  const [moving,setMoving]=useState(false);
+  const [dayEdit,setDayEdit]=useState<string|null>(null);
+  async function dropPlan(employeeId:string, day:Date){
+    const drag=dragRef.current; dragRef.current=null; if(!drag||moving)return;
+    const item=planning.find((p:any)=>p.id===drag.id); if(!item)return;
+    const key=formatDate(day);
+    const shift=Math.round((Date.parse(key)-Date.parse(drag.anchor))/86400000);
+    const shifted=(d:string)=>new Date(Date.parse(d)+shift*86400000).toISOString().slice(0,10);
+    const start=drag.resize?item.start_date:drag.whole?shifted(item.start_date):key;
+    const end=drag.resize?key:drag.whole?shifted(item.end_date||item.start_date):key;
+    if(end<start)return alert("Dates invalides");
+    if((drag.resize||drag.whole)&&employeeId!==item.employee_id)return alert("Pour transférer une période complète, utilisez Modifier.");
+    if(!drag.resize&&!drag.whole&&key===drag.anchor&&employeeId===item.employee_id)return;
+    const conflict=planning.some((p:any)=>p.employee_id===employeeId&&p.start_date<=end&&(p.end_date||p.start_date)>=start&&(p.id!==item.id||(!drag.resize&&!drag.whole&&key!==drag.anchor)));
+    if(!confirm(`${conflict?"Attention : chevauchement potentiel. ":""}${drag.resize||drag.whole?"Modifier la période":"Déplacer uniquement la journée"} vers ${start} → ${end} ?`))return;
+    setMoving(true);try{
+      const assignmentError=await ensureProjectAssignments(item.project_id,[employeeId]);if(assignmentError)throw assignmentError;
+      const result=drag.resize||drag.whole?await supabase.from("employee_planning").update({start_date:start,end_date:end}).eq("id",item.id):await supabase.rpc("asb_edit_planning_day",{plan_id:item.id,selected_day:drag.anchor,replacement:{start_date:key,end_date:key,employee_id:employeeId,...employeeSnapshot(employeeId)}});
+      if(result.error)throw result.error; await refreshAll();await loadTasks();
+    }catch(e:any){alert(e.message||String(e))}finally{setMoving(false);}
+  }
   const [detail,setDetail]=useState<any[]>([]);
   const [taskRows,setTaskRows]=useState<any[]>([]);
   const [draftTasks,setDraftTasks]=useState<any[]>([]);
@@ -1944,21 +1966,23 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
   function openCreatePlanning() {
     setEditing(null);
+    setDayEdit(null);
     setForm(emptyForm);
     setDraftTasks([]);
     setShowForm(true);
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
   }
 
-  function openEditPlanning(item: any) {
+  function openEditPlanning(item: any, day?:string) {
+    setDayEdit(day||null);
     setEditing(item);
-    setDraftTasks(item.task_group ? taskRows.filter(t=>t.task_group===item.task_group) : []);
+    setDraftTasks(item.task_group ? taskRows.filter(t=>t.task_group===item.task_group&&(!day||!t.employee_id||t.employee_id===item.employee_id)) : []);
     setForm({
       project_id: item.project_id || "",
       employee_ids: item.employee_id ? [item.employee_id] : [],
       title: item.title || "",
-      start_date: item.start_date || "",
-      end_date: item.end_date || item.start_date || "",
+      start_date: day || item.start_date || "",
+      end_date: day || item.end_date || item.start_date || "",
       start_time: item.start_time || "",
       end_time: item.end_time || "",
       notes: item.notes || "",
@@ -1975,6 +1999,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
   function toggleEmployee(employeeId: string) {
     const current = form.employee_ids || [];
+    if(dayEdit){setForm({...form,employee_ids:[employeeId]});return;}
     setForm({ ...form, employee_ids: current.includes(employeeId) ? current.filter((id: string) => id !== employeeId) : [...current, employeeId] });
   }
 
@@ -2015,6 +2040,13 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       materials_to_prepare: form.materials_to_prepare
     };
 
+    if (editing && dayEdit) {
+      if(form.employee_ids.length!==1||basePayload.start_date!==basePayload.end_date)return alert("Sélectionnez un seul salarié et une seule journée.");
+      const employeeId=form.employee_ids[0];
+      const r=await supabase.rpc("asb_edit_planning_day",{plan_id:editing.id,selected_day:dayEdit,replacement:{...basePayload,employee_id:employeeId,...employeeSnapshot(employeeId)},tasks:draftTasks});
+      if(r.error)return alert(r.error.message);
+      await loadTasks();setEditing(null);setDayEdit(null);setShowForm(false);setForm(emptyForm);await refreshAll();return;
+    }
     if (editing) {
       const { error } = await supabase.from("employee_planning").update({ ...basePayload, employee_id: form.employee_ids[0], ...employeeSnapshot(form.employee_ids[0]) }).eq("id", editing.id);
       if (error) return alert(error.message);
@@ -2034,7 +2066,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     await refreshAll();
   }
 
-  async function deletePlanning(item: any) {
+  async function deletePlanning(item: any, day?:string) {
+    if(day){if(!confirm(`Supprimer uniquement le ${day} ?`))return;const r=await supabase.rpc("asb_edit_planning_day",{plan_id:item.id,selected_day:day,replacement:null});if(r.error)return alert(r.error.message);await refreshAll();return;}
+
     if (!confirm(`Supprimer cette ligne de planning : "${item.title}" ?`)) return;
     const { error } = await supabase.from("employee_planning").delete().eq("id", item.id);
     if (error) return alert(error.message);
@@ -2120,7 +2154,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase text-slate-500">Planning</p>
-              <h2 className="text-2xl font-black">{editing ? "Modifier un planning" : "Créer un planning"}</h2>
+              <h2 className="text-2xl font-black">{editing ? (dayEdit?`Modifier uniquement le ${dayEdit}`:"Modifier un planning") : "Créer un planning"}</h2>
               <p className="text-sm text-slate-500">Page dédiée, plus lisible sur tablette/mobile. La couleur vient automatiquement du chantier.</p>
             </div>
             <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setEditing(null); setForm(emptyForm); }}>← Retour agenda</Button>
@@ -2129,7 +2163,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
         <Card id="planning-form" className="border-l-8" style={{ borderLeftColor: form.project_id ? projectColor(form.project_id) : "#e2e8f0" }}>
           <form onSubmit={savePlanning} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <Field label="Chantier"><Select value={form.project_id} onChange={(e: any) => setForm({ ...form, project_id: e.target.value, employee_ids: [] })}><option value="">Choisir chantier</option>{projects.filter((p:any)=>activeProjects.includes(p)||(editing && p.id===editing.project_id)).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+            <Field label="Chantier"><Select value={form.project_id} onChange={(e: any) => setForm({ ...form, project_id: e.target.value, employee_ids: dayEdit?form.employee_ids:[] })}><option value="">Choisir chantier</option>{projects.filter((p:any)=>activeProjects.includes(p)||(editing && p.id===editing.project_id)).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
             <Field label="Tâche"><Input value={form.title} onChange={(e: any) => setForm({ ...form, title: e.target.value })} placeholder="Ex : Pose isolation, RDV client..." /></Field>
             <Field label="Date début"><Input type="date" value={form.start_date} onChange={(e: any) => setForm({ ...form, start_date: e.target.value })} /></Field>
             <Field label="Date fin"><Input type="date" value={form.end_date} onChange={(e: any) => setForm({ ...form, end_date: e.target.value })} /></Field>
@@ -2313,7 +2347,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
       {(view==="week"||view==="sites")&&<div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[["Salariés planifiés",new Set(weekRows.map(p=>p.employee_id)).size],["Chantiers",siteIds.length],["Jours sans affectation",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>!eventsForEmployeeAndDate(e.id,d).length).length,0)],["Chevauchements potentiels",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>eventsForEmployeeAndDate(e.id,d).length>1).length,0)]].map(([label,n])=><div key={label} className="rounded-xl border bg-white p-4"><div className="text-xs font-bold text-slate-500">{label}</div><div className="text-2xl font-black text-slate-900">{n}</div></div>)}</div>}
       {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)} · {p.title}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
-      {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label></div>}
+      {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label><span className="ml-4 text-xs text-slate-500">Glisser une carte pour déplacer · ↔ Fin pour ajuster la durée</span></div>}
       {view==="week"&&<div className="overflow-x-auto rounded-3xl border bg-white shadow-sm">
         <div className="min-w-[980px]">
           <div className="grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
@@ -2335,21 +2369,21 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
               {shownDays.map((day) => {
                 const dayEvents = eventsForEmployeeAndDate(emp.id, day);
                 return (
-                  <div key={`${emp.id}-${formatDate(day)}`} className="min-h-16 border-l p-2">
+                  <div key={`${emp.id}-${formatDate(day)}`} onDragOver={ev=>{ev.preventDefault();ev.dataTransfer.dropEffect="move"}} onDrop={ev=>{ev.preventDefault();void dropPlan(emp.id,day)}} className="min-h-16 border-l p-2">
                     <div className="space-y-1">
                       {dayEvents.length===0&&<span className="text-xs text-slate-400">—</span>}{dayEvents.length>1&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
                       {dayEvents.map((e: any) => {
                         const bg = projectColor(e.project_id);
                         const textColor = isLightColor(bg)?"#0f172a":"#ffffff";
                         return (
-                          <div key={e.id} className="rounded-lg border border-black/10 p-2 text-left" style={{ background: bg, color: textColor }}>
-                            <button type="button" onClick={() => setDetail([e])} className="block w-full text-left">
+                          <div key={e.id} draggable={!moving} onDragStart={ev=>{ev.dataTransfer.setData("text/plain",e.id);dragRef.current={id:e.id,anchor:formatDate(day),resize:false,whole:ev.shiftKey};ev.dataTransfer.effectAllowed="move"}} onDragEnd={()=>dragRef.current=null} className="cursor-grab rounded-lg border border-black/10 p-2 text-left" style={{ background: bg, color: textColor }}>
+                            <button type="button" onClick={() => setDetail([{...e,selectedDay:formatDate(day)}])} className="block w-full text-left">
                               <div className="text-sm font-black leading-tight">{projectNameLocal(e.project_id, e)}</div>
                               <div className="mt-1 text-xs opacity-90">{e.title}</div>
                               <div className="mt-1 text-[11px] opacity-80">{projectAddress(e.project_id)}</div>
                               {(e.start_time || e.end_time) && <div className="mt-2 text-xs font-black">{e.start_time || ""}{e.end_time ? ` - ${e.end_time}` : ""}</div>}
                             </button>
-
+                            <div className="mt-1 flex flex-wrap gap-1"><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>openEditPlanning(e,formatDate(day))}>Modifier jour</button><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>deletePlanning(e,formatDate(day))}>Supprimer jour</button></div><span draggable={!moving} onDragStart={ev=>{ev.stopPropagation();ev.dataTransfer.setData("text/plain",e.id);dragRef.current={id:e.id,anchor:formatDate(day),resize:true};ev.dataTransfer.effectAllowed="move"}} onDragEnd={()=>dragRef.current=null} className="mt-1 block cursor-ew-resize border-t border-current text-right text-[10px]" title="Glisser vers la nouvelle date de fin">↔ Fin</span>
                           </div>
                         );
                       })}
@@ -2363,7 +2397,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           {orderedEmployees.length === 0 && <div className="p-8 text-center text-sm text-slate-500">Aucun salarié à afficher.</div>}
         </div>
       </div>}
-      {detail.length>0&&<div className="fixed inset-0 z-50 bg-black/30" onClick={()=>setDetail([])}><section role="dialog" aria-modal="true" className="absolute right-0 top-0 h-full w-full max-w-xl overflow-auto bg-white p-5 shadow-xl" onClick={e=>e.stopPropagation()}><div className="flex justify-between gap-2"><h2 className="text-xl font-black">{projectNameLocal(detail[0].project_id,detail[0])}</h2><Button variant="secondary" onClick={()=>setDetail([])}>Fermer</Button></div>{detail.map(p=>{const tasks=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===p.employee_id));return <div key={p.id} className="mt-4 rounded-xl border p-4"><b>{employeeName(p.employee_id)} · {p.title}</b><p className="text-sm">{formatDisplayRange(p.start_date,p.end_date)}</p><p className="my-2 text-sm font-bold">{tasks.filter(t=>t.done_at).length}/{tasks.length} prestations réalisées</p>{tasks.map(t=><div key={t.id} className="border-t py-2 text-sm"><span className={t.done_at?"text-green-700":"text-slate-600"}>{t.done_at?"✓":"○"}</span> {t.label}{t.materials_to_prepare&&<div className="mt-1 whitespace-pre-wrap rounded bg-amber-50 p-2">Matériel : {t.materials_to_prepare}</div>}</div>)}<div className="mt-3 flex gap-2"><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p)}}>Modifier</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p)}}>Supprimer</Button></div></div>})}</section></div>}
+      {detail.length>0&&<div className="fixed inset-0 z-50 bg-black/30" onClick={()=>setDetail([])}><section role="dialog" aria-modal="true" className="absolute right-0 top-0 h-full w-full max-w-xl overflow-auto bg-white p-5 shadow-xl" onClick={e=>e.stopPropagation()}><div className="flex justify-between gap-2"><h2 className="text-xl font-black">{projectNameLocal(detail[0].project_id,detail[0])}</h2><Button variant="secondary" onClick={()=>setDetail([])}>Fermer</Button></div>{detail.map(p=>{const tasks=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===p.employee_id));return <div key={p.id} className="mt-4 rounded-xl border p-4"><b>{employeeName(p.employee_id)} · {p.title}</b><p className="text-sm">{formatDisplayRange(p.start_date,p.end_date)}</p><label className="block text-sm">Journée à modifier ou supprimer <input type="date" className="rounded border p-1" min={p.start_date} max={p.end_date||p.start_date} value={p.selectedDay||p.start_date} onChange={ev=>setDetail(old=>old.map(x=>x.id===p.id?{...x,selectedDay:ev.target.value}:x))}/></label><p className="my-2 text-sm font-bold">{tasks.filter(t=>t.done_at).length}/{tasks.length} prestations réalisées</p>{tasks.map(t=><div key={t.id} className="border-t py-2 text-sm"><span className={t.done_at?"text-green-700":"text-slate-600"}>{t.done_at?"✓":"○"}</span> {t.label}{t.materials_to_prepare&&<div className="mt-1 whitespace-pre-wrap rounded bg-amber-50 p-2">Matériel : {t.materials_to_prepare}</div>}</div>)}<div className="mt-3 flex gap-2"><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p,p.selectedDay||p.start_date)}}>Modifier ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p,p.selectedDay||p.start_date)}}>Supprimer ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p)}}>Modifier période</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p)}}>Supprimer période</Button></div></div>})}</section></div>}
       {weekEmployee&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={()=>setWeekEmployee(null)}><section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5" onClick={e=>e.stopPropagation()}><div className="flex justify-between"><h2 className="text-xl font-black">{employeeName(weekEmployee)} – semaine du {formatDisplayDate(startOfWeek(weekDate))}</h2><Button variant="secondary" onClick={()=>setWeekEmployee(null)}>Fermer</Button></div>{planning.filter((p:any)=>p.employee_id===weekEmployee&&p.start_date<=formatDate(addDays(startOfWeek(weekDate),6))&&(p.end_date||p.start_date)>=formatDate(startOfWeek(weekDate))).map((p:any)=>{const list=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===weekEmployee));return <div key={p.id} className="my-3 rounded-xl border p-3"><b>{projectNameLocal(p.project_id,p)} – {p.title}</b><p>{list.filter(t=>t.done_at).length}/{list.length} réalisées</p>{list.map(t=><label key={t.id} className="flex gap-2 border-t py-2"><input type="checkbox" checked={!!t.done_at} onChange={async e=>{const r=await supabase.from("asb_tasks").update({done_at:e.target.checked?new Date().toISOString():null,done_by:null}).eq("id",t.id);if(r.error)alert(r.error.message);else await loadTasks()}}/>{t.label} <small>{t.employee_id?"Individuelle":"Collective"}{t.done_by?` · ${employeeName(t.done_by)}`:""}</small></label>)}<Button variant="secondary" onClick={()=>{setWeekEmployee(null);openEditPlanning(p)}}>Modifier</Button></div>})}</section></div>}
     </div>
   );
