@@ -1084,6 +1084,17 @@ function Projects({ projects, photos, docs, notes, materials, vigilance, invoice
   const [showCreateProject, setShowCreateProject] = useState(false);
   const [showArchives, setShowArchives] = useState(false);
 
+  const [siteSearch, setSiteSearch] = useState("");
+  const [siteFilter, setSiteFilter] = useState("all");
+  const [siteSort, setSiteSort] = useState("original");
+  const [siteView, setSiteView] = useState("grid");
+  const [siteMenu, setSiteMenu] = useState<string | null>(null);
+  const [siteTasks, setSiteTasks] = useState<any[] | null>(null);
+  useEffect(() => { try { if (localStorage.getItem("asb-project-view") === "list") setSiteView("list"); } catch {} }, []);
+  function changeSiteView(v: string) { setSiteView(v); try { localStorage.setItem("asb-project-view", v); } catch {} }
+  useEffect(() => { let alive = true; supabase.from("asb_tasks").select("id,task_group,employee_id,done_at,materials_to_prepare").then(({data,error}) => { if (alive) setSiteTasks(error ? null : data || []); }); return () => { alive = false; }; }, [planning, detailMode]);
+  useEffect(() => { if (!siteMenu) return; const close = () => setSiteMenu(null); const key = (e: KeyboardEvent) => { if(e.key === "Escape") close(); }; document.addEventListener("click",close); document.addEventListener("keydown",key); return () => { document.removeEventListener("click",close); document.removeEventListener("keydown",key); }; }, [siteMenu]);
+
   async function saveProject(e: any) {
     e.preventDefault();
     if (!form.name) return alert("Nom chantier obligatoire");
@@ -1095,6 +1106,7 @@ function Projects({ projects, photos, docs, notes, materials, vigilance, invoice
     }
     setForm({ name: "", client: "", address: "", description: "", status: "en_cours", color: "#0f172a", progress: 0 });
     setEditingId(null);
+    setShowCreateProject(false);
     await refreshAll();
   }
 
@@ -1133,6 +1145,30 @@ function Projects({ projects, photos, docs, notes, materials, vigilance, invoice
   const archivedProjects = projects.filter((p: any) => p.status === "archive");
   const activeProjectIds = new Set(activeProjects.map((p: any) => p.id));
 
+  const normalizeSite = (v: any) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const matchesSite = (p: any) => normalizeSite([p.name,p.client,p.address].join(" ")).includes(normalizeSite(siteSearch.trim()));
+  const sortSites = (items: any[]) => [...items].sort((a,b) => siteSort === "name" ? String(a.name).localeCompare(String(b.name),"fr") : siteSort === "progress" ? Number(b.progress||0)-Number(a.progress||0) : siteSort === "status" ? String(statusLabels[a.status]||a.status).localeCompare(String(statusLabels[b.status]||b.status),"fr") : siteSort === "date" ? String(b.created_at||"").localeCompare(String(a.created_at||"")) : 0);
+  const visibleSites = sortSites(activeProjects.filter((p:any) => (siteFilter === "all" || p.status === siteFilter) && matchesSite(p)));
+  const visibleArchives = sortSites(archivedProjects.filter(matchesSite));
+  function siteCard(p: any, archived = false) {
+    const progress = Math.max(0, Math.min(100, Number(p.progress)||0));
+    const today = formatDate(new Date());
+    const rows = planning.filter((r:any)=>r.project_id===p.id);
+    const currentRows = rows.filter((r:any)=>r.start_date<=today && (r.end_date||r.start_date)>=today);
+    const nextDate = rows.filter((r:any)=>r.start_date>today).map((r:any)=>r.start_date).sort()[0];
+    const assigned = currentRows.length ? currentRows : rows.filter((r:any)=>r.start_date===nextDate);
+    const ids = new Set(assigned.map((r:any)=>r.employee_id));
+    const names = employees.filter((e:any)=>ids.has(e.id)).map((e:any)=>e.name || [e.firstname,e.lastname].filter(Boolean).join(" ")).filter(Boolean);
+    const tasks = siteTasks?.filter((task:any)=>rows.some((r:any)=>r.task_group && r.task_group===task.task_group && (!task.employee_id || task.employee_id===r.employee_id)));
+    const list = siteView === "list";
+    return <article key={p.id} className={`relative rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md ${list ? "border-l-4 p-3" : "border-t-4 p-4"}`} style={list?{borderLeftColor:p.color||"#112a49"}:{borderTopColor:p.color||"#112a49"}}>
+      <div className={list?"grid items-center gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]":"flex flex-col gap-3"}>
+        <div className="min-w-0"><div className="flex items-start gap-2"><button type="button" className="min-w-0 flex-1 break-words text-left font-black text-slate-900 hover:underline" onClick={()=>openProject(p.id)}>{p.name}</button><Badge tone={statusTone[p.status]||"slate"}>{statusLabels[p.status]||p.status}</Badge></div><p className="mt-1 truncate text-sm text-slate-600" title={p.client}>{p.client||"Client non renseigné"}</p><p className="flex items-center gap-1 text-xs text-slate-500"><MapPinned size={13} className="shrink-0"/><span className="truncate" title={p.address}>{p.address||"Adresse non renseignée"}</span></p></div>
+        <div><div className="mb-1 flex justify-between text-xs text-slate-500"><span>Avancement chantier</span><b>{progress}%</b></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{width:`${progress}%`,background:p.color||"#112a49"}}/></div>{tasks && tasks.length>0 && <p className="mt-2 text-xs text-slate-600">Prestations : <b>{tasks.filter((x:any)=>x.done_at).length}/{tasks.length}</b> · Matériel : {tasks.filter((x:any)=>String(x.materials_to_prepare||"").trim()).length}</p>}</div>
+        <div className="text-xs text-slate-500">{assigned.length>0 && <><p className="flex items-center gap-1"><CalendarDays size={13}/>{currentRows.length?"Aujourd’hui":`Prochaine : ${nextDate}`} · {ids.size} salarié(s)</p>{names.length>0&&<p className="mt-1 truncate" title={names.join(", ")}>{names.join(" · ")}</p>}</>}<div className="mt-2 flex flex-wrap gap-3"><span title="Photos" className="flex items-center gap-1"><Camera size={14}/>{photos.filter((x:any)=>x.project_id===p.id).length}</span><span title="Documents" className="flex items-center gap-1"><FileText size={14}/>{docs.filter((x:any)=>x.project_id===p.id).length}</span><span title="Notes" className="flex items-center gap-1"><MessageSquare size={14}/>{notes.filter((x:any)=>x.project_id===p.id).length}</span></div></div>
+        <div className="flex items-center gap-2"><Button className="flex-1" onClick={()=>openProject(p.id)}>{archived?"Consulter":"Accéder →"}</Button><div className="relative"><button type="button" aria-label={`Actions ${p.name}`} aria-expanded={siteMenu===p.id} className="rounded-xl border border-slate-200 px-3 py-2 font-black hover:bg-slate-100" onClick={e=>{e.stopPropagation();setSiteMenu(siteMenu===p.id?null:p.id);}}>⋯</button>{siteMenu===p.id&&<div className="absolute right-0 top-full z-40 mt-1 w-48 rounded-xl border bg-white p-1 shadow-xl" onClick={e=>e.stopPropagation()}>{archived?<button className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-100" onClick={()=>{setSiteMenu(null);restoreProject(p);}}>Réactiver</button>:<><button className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-100" onClick={()=>{setSiteMenu(null);editProject(p);}}>Modifier</button><button className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-100" onClick={()=>{setSiteMenu(null);archiveProject(p);}}>Archiver</button></>}<button className="block w-full rounded-lg border-t p-2 text-left text-sm text-red-700 hover:bg-red-50" onClick={()=>{setSiteMenu(null);deleteProject(p);}}>Supprimer définitivement</button></div>}</div></div>
+      </div></article>;
+  }
   if (detailMode && current) {
     return (
       <div className="pb-24">
@@ -1155,8 +1191,7 @@ function Projects({ projects, photos, docs, notes, materials, vigilance, invoice
 
   return (
     <div>
-      <Section title="Gestion chantier" subtitle="Clique sur Accéder : la fiche chantier s’ouvre directement en pleine page." />
-      <Button className="mb-4" onClick={() => setShowCreateProject(!showCreateProject)}>{showCreateProject ? "Fermer création chantier" : "+ Créer un chantier"}</Button>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><Section title="Gestion des chantiers" subtitle="Pilotage des interventions et accès aux dossiers."/><Button className="!bg-amber-400 !text-slate-900" onClick={()=>{setEditingId(null);setForm({name:"",client:"",address:"",description:"",status:"en_cours",color:"#0f172a",progress:0});setShowCreateProject(!showCreateProject);}}>{showCreateProject?"Fermer le formulaire":"+ Nouveau chantier"}</Button></div>
 
       {showCreateProject && <Card>
         <form onSubmit={saveProject} className="grid gap-3 md:grid-cols-3">
@@ -1185,64 +1220,13 @@ function Projects({ projects, photos, docs, notes, materials, vigilance, invoice
         </form>
       </Card>}
 
-      <div className="mt-6 space-y-6">
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-black">Chantiers actifs</h3>
-            <Badge tone="blue">{activeProjects.length} chantier(s)</Badge>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-
-          {activeProjects.map((p: any) => {
-            const progress = Math.min(100, Number(p.progress || 0));
-            const tone = statusTone[p.status] || "slate";
-            const statusClass: any = {
-              preparation: "from-amber-50 to-white border-amber-300",
-              en_cours: "from-emerald-50 to-white border-emerald-300",
-              termine: "from-blue-50 to-white border-blue-300",
-              archive: "from-slate-50 to-white border-slate-300"
-            };
-            return (
-              <Card key={p.id} className={`border-l-8 bg-gradient-to-br ${statusClass[p.status] || "from-white to-slate-50 border-slate-200"} ${current?.id === p.id ? "ring-2 ring-slate-900" : ""}`} style={{ borderLeftColor: p.color || "#0f172a" }}>
-                <div className="flex items-start justify-between gap-3">
-                  <div><h3 className="font-black">{p.name}</h3><p className="text-sm text-slate-500">{p.client || "Client non renseigné"}</p><p className="text-sm text-slate-500">{p.address || "Adresse non renseignée"}</p></div>
-                  <Badge tone={tone}>{statusLabels[p.status] || p.status}</Badge>
-                </div>
-                <div className="mt-3 flex items-center gap-2"><div className="h-2 flex-1 rounded-full bg-slate-100"><div className="h-2 rounded-full" style={{ width: `${progress}%`, background: p.color || "#0f172a" }} /></div><span className="text-xs font-black text-slate-500">{progress}%</span></div>
-                <p className="mt-3 text-xs text-slate-500">
-                  Photos : <b>{photos.filter((x: any) => x.project_id === p.id).length}</b> · Documents : <b>{docs.filter((x: any) => x.project_id === p.id).length}</b> · Notes : <b>{notes.filter((x: any) => x.project_id === p.id).length}</b>
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <Button onClick={() => openProject(p.id)}>Accéder</Button>
-                  <Button variant="secondary" onClick={() => editProject(p)}>Modifier</Button>
-                  <Button variant="amber" onClick={() => archiveProject(p)}>Archiver</Button>
-                  <Button variant="danger" onClick={() => deleteProject(p)}>Supprimer</Button>
-                </div>
-              </Card>
-            );
-          })}
-
-          {activeProjects.length === 0 && <Card><p className="text-sm text-slate-500">Aucun chantier actif.</p></Card>}
-          </div>
-
-          <div className="pt-4 flex flex-wrap items-center justify-between gap-3">
-            <div><h3 className="text-lg font-black">Archives chantiers</h3><p className="text-sm text-slate-500">Masquées par défaut pour alléger l’affichage.</p></div>
-            <Button variant="secondary" onClick={() => setShowArchives(!showArchives)}>{showArchives ? "Masquer les archives" : `Voir les archives (${archivedProjects.length})`}</Button>
-          </div>
-          {showArchives && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {archivedProjects.map((p: any) => (
-              <Card key={p.id} className="border-l-8 opacity-75" style={{ borderLeftColor: p.color || "#0f172a" }}>
-                <div className="flex items-start justify-between gap-3"><div><h3 className="font-black">{p.name}</h3><p className="text-sm text-slate-500">{p.client}</p></div><Badge>Archivé</Badge></div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <Button variant="secondary" onClick={() => openProject(p.id)}>Consulter</Button>
-                  <Button variant="green" onClick={() => restoreProject(p)}>Réactiver</Button>
-                  <Button variant="danger" className="col-span-2" onClick={() => deleteProject(p)}>Supprimer définitivement</Button>
-                </div>
-              </Card>
-            ))}
-            {archivedProjects.length === 0 && <Card><p className="text-sm text-slate-500">Aucun chantier archivé.</p></Card>}
-          </div>}
-        </div>
+      <div className="mt-5 space-y-4">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{[{id:"all",label:"Tous les chantiers",count:activeProjects.length},{id:"en_cours",label:"En cours",count:activeProjects.filter((p:any)=>p.status==="en_cours").length},{id:"preparation",label:"À préparer",count:activeProjects.filter((p:any)=>p.status==="preparation").length},{id:"termine",label:"Terminés",count:activeProjects.filter((p:any)=>p.status==="termine").length}].map(k=><button key={k.id} aria-pressed={siteFilter===k.id} onClick={()=>setSiteFilter(k.id)} className={`rounded-2xl border p-3 text-left ${siteFilter===k.id?"border-slate-900 bg-slate-100":"border-slate-200 bg-white hover:bg-slate-50"}`}><div className="text-2xl font-black text-slate-900">{k.count}</div><div className="text-xs font-bold text-slate-600">{k.label}</div></button>)}</div>
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-white p-3"><div className="min-w-[180px] flex-1"><Input aria-label="Rechercher un chantier" placeholder="Chantier, client, adresse…" value={siteSearch} onChange={(e:any)=>setSiteSearch(e.target.value)}/></div><div><Select aria-label="Trier les chantiers" value={siteSort} onChange={(e:any)=>setSiteSort(e.target.value)}><option value="original">Ordre actuel</option><option value="name">Nom A–Z</option><option value="status">Statut</option><option value="progress">Avancement</option><option value="date">Date de création</option></Select></div><Button variant={siteView==="grid"?"primary":"secondary"} onClick={()=>changeSiteView("grid")}>▦ Cartes</Button><Button variant={siteView==="list"?"primary":"secondary"} onClick={()=>changeSiteView("list")}>☰ Liste</Button></div>
+        <p className="text-sm font-bold text-slate-600">{visibleSites.length} chantier(s) affiché(s)</p>
+        <div className={siteView==="grid"?"grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4":"grid gap-2"}>{visibleSites.map((p:any)=>siteCard(p))}</div>{!visibleSites.length&&<Card>Aucun chantier correspondant.</Card>}
+        <div className="rounded-2xl border bg-white p-3"><button type="button" aria-expanded={showArchives} onClick={()=>setShowArchives(!showArchives)} className="flex w-full items-center justify-between font-bold"><span>Archives chantiers ({archivedProjects.length})</span><span>{showArchives?"−":"+"}</span></button></div>
+        {showArchives&&<><div className={siteView==="grid"?"grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4":"grid gap-2"}>{visibleArchives.map((p:any)=>siteCard(p,true))}</div>{!visibleArchives.length&&<Card>Aucune archive correspondante.</Card>}</>}
       </div>
     </div>
   );
