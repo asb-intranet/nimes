@@ -123,6 +123,14 @@ function daysBetween(start: string, end: string) {
   return Math.max(0, Math.round((e.getTime() - s.getTime()) / 86400000)) + 1;
 }
 
+function planningFraction(p:any) { return p.day_fraction == null ? 1 : Number(p.day_fraction); }
+function planningDays(p:any, from?:string, to?:string) {
+ const start=from && from>p.start_date?from:p.start_date; const end=to && to<(p.end_date||p.start_date)?to:(p.end_date||p.start_date);
+ return !start||end<start?0:daysBetween(start,end)*planningFraction(p);
+}
+function planningOverlap(a:any,b:any) {
+ return a.start_date<=(b.end_date||b.start_date) && b.start_date<=(a.end_date||a.start_date) && String(a.start_time||"00:00").slice(0,5)<String(b.end_time||"24:00").slice(0,5) && String(b.start_time||"00:00").slice(0,5)<String(a.end_time||"24:00").slice(0,5);
+}
 function monthDays(date: Date) {
   const year = date.getFullYear();
   const month = date.getMonth();
@@ -1868,6 +1876,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
   const [weekends,setWeekends]=useState(false);
   const dragRef=useRef<any>(null);
   const [moving,setMoving]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [slot,setSlot]=useState("full");
+  const [skipWeekend,setSkipWeekend]=useState(true);
   const [dayEdit,setDayEdit]=useState<string|null>(null);
   async function dropPlan(employeeId:string, day:Date){
     const drag=dragRef.current; dragRef.current=null; if(!drag||moving)return;
@@ -1880,7 +1891,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     if(end<start)return alert("Dates invalides");
     if((drag.resize||drag.whole)&&employeeId!==item.employee_id)return alert("Pour transférer une période complète, utilisez Modifier.");
     if(!drag.resize&&!drag.whole&&key===drag.anchor&&employeeId===item.employee_id)return;
-    const conflict=planning.some((p:any)=>p.employee_id===employeeId&&p.start_date<=end&&(p.end_date||p.start_date)>=start&&(p.id!==item.id||(!drag.resize&&!drag.whole&&key!==drag.anchor)));
+    const conflict=planning.some((p:any)=>p.employee_id===employeeId&&planningOverlap(p,{...item,start_date:start,end_date:end})&&(p.id!==item.id||(!drag.resize&&!drag.whole&&key!==drag.anchor)));
+    if(conflict)return alert("Créneau déjà occupé");
     if(!confirm(`${conflict?"Attention : chevauchement potentiel. ":""}${drag.resize||drag.whole?"Modifier la période":"Déplacer uniquement la journée"} vers ${start} → ${end} ?`))return;
     setMoving(true);try{
       const assignmentError=await ensureProjectAssignments(item.project_id,[employeeId]);if(assignmentError)throw assignmentError;
@@ -1948,10 +1960,11 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     return (r * 299 + g * 587 + b * 114) / 1000 > 170;
   }
 
-  function openCreatePlanning() {
+  function openCreatePlanning(employeeId?:string, date?:string) {
     setEditing(null);
     setDayEdit(null);
-    setForm(emptyForm);
+    setForm({...emptyForm,start_date:date||formatDate(new Date()),end_date:date||formatDate(new Date()),employee_ids:employeeId?[employeeId]:[]});
+    setSlot("full");setSkipWeekend(true);
     setDraftTasks([]);
     setShowForm(true);
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
@@ -1959,8 +1972,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
   function openEditPlanning(item: any, day?:string) {
     setDayEdit(day||null);
+    setSlot(item.day_fraction==null?"legacy":!item.start_time?"full":Number(item.day_fraction)===0.5&&String(item.start_time).startsWith("08:00")?"am":Number(item.day_fraction)===0.5&&String(item.start_time).startsWith("13:00")?"pm":"custom");setSkipWeekend(false);
     setEditing(item);
-    setDraftTasks(item.task_group ? taskRows.filter(t=>t.task_group===item.task_group&&(!day||!t.employee_id||t.employee_id===item.employee_id)) : []);
+    setDraftTasks(item.task_group ? taskRows.filter(t=>t.task_group===item.task_group&&(!t.employee_id||t.employee_id===item.employee_id)) : []);
     setForm({
       project_id: item.project_id || "",
       employee_ids: item.employee_id ? [item.employee_id] : [],
@@ -1999,55 +2013,28 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     return error;
   }
 
-  async function savePlanning(e: any) {
-    e.preventDefault();
-    if (!form.project_id || !form.title || !form.start_date) return alert("Chantier, tâche et date de début obligatoires");
-    if (!form.employee_ids || form.employee_ids.length === 0) return alert("Sélectionne au moins un salarié");
-
-    if (!editing && (!activeProjects.some((p:any)=>p.id===form.project_id) || form.employee_ids.some((id:string)=>!activeEmployees.some((e:any)=>e.id===id)))) return alert("Sélectionnez uniquement des chantiers et salariés actifs.");
-    const assignmentError = await ensureProjectAssignments(form.project_id, form.employee_ids);
-    if (assignmentError) return alert(assignmentError.message);
-
-    if ((form.end_date || form.start_date) < form.start_date) return alert("Dates invalides");
-    const group = editing?.task_group || crypto.randomUUID();
-    if(draftTasks.some(t=>!t.label.trim() || (t.employee_id && !form.employee_ids.includes(t.employee_id) && !editing))) return alert("Vérifiez les prestations et leurs salariés");
-    const basePayload = {
-      task_group: group,
-      project_id: form.project_id,
-      title: form.title,
-      start_date: form.start_date,
-      end_date: form.end_date || form.start_date,
-      start_time: form.start_time || null,
-      end_time: form.end_time || null,
-      color: projectColor(form.project_id),
-      notes: form.notes,
-      materials_to_prepare: form.materials_to_prepare
-    };
-
-    if (editing && dayEdit) {
-      if(form.employee_ids.length!==1||basePayload.start_date!==basePayload.end_date)return alert("Sélectionnez un seul salarié et une seule journée.");
-      const employeeId=form.employee_ids[0];
-      const r=await supabase.rpc("asb_edit_planning_day",{plan_id:editing.id,selected_day:dayEdit,replacement:{...basePayload,employee_id:employeeId,...employeeSnapshot(employeeId)},tasks:draftTasks});
-      if(r.error)return alert(r.error.message);
-      await loadTasks();setEditing(null);setDayEdit(null);setShowForm(false);setForm(emptyForm);await refreshAll();return;
-    }
-    if (editing) {
-      const { error } = await supabase.from("employee_planning").update({ ...basePayload, employee_id: form.employee_ids[0], ...employeeSnapshot(form.employee_ids[0]) }).eq("id", editing.id);
-      if (error) return alert(error.message);
-    } else {
-      const rows = form.employee_ids.map((employee_id: string) => ({ ...basePayload, employee_id, ...employeeSnapshot(employee_id) }));
-      const { error } = await supabase.from("employee_planning").insert(rows);
-      if (error) return alert(error.message);
-    }
-
-    const removed=taskRows.filter(t=>t.task_group===group&&!draftTasks.some(d=>d.id===t.id));
-    if(removed.length){const r=await supabase.from("asb_tasks").delete().in("id",removed.map(t=>t.id));if(r.error)return alert(r.error.message);}
-    if(draftTasks.length){const r=await supabase.from("asb_tasks").upsert(draftTasks.map(t=>({id:t.id,task_group:group,label:t.label,materials_to_prepare:t.materials_to_prepare||"",employee_id:t.employee_id||null,done_at:t.done_at||null,done_by:t.done_by||null})));if(r.error)return alert(r.error.message);}
-    await loadTasks();
-    setEditing(null);
-    setShowForm(false);
-    setForm(emptyForm);
-    await refreshAll();
+  async function savePlanning(e:any) {
+    e.preventDefault(); if(saving)return;
+    if(!form.project_id||!form.start_date||!form.employee_ids.length)return alert("Chantier, date et salarié obligatoires");
+    const end=form.end_date||form.start_date;
+    if(end<form.start_date)return alert("Dates invalides");
+    if(editing&&form.employee_ids.length!==1)return alert("Un seul salarié en modification");
+    if(draftTasks.some(t=>!t.label.trim()||(t.employee_id&&!form.employee_ids.includes(t.employee_id))))return alert("Vérifiez les prestations et leurs salariés");
+    const minutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5));
+    let fraction:any=slot==="legacy"?editing?.day_fraction??null:1;
+    let startTime=form.start_time||null,endTime=form.end_time||null;
+    if(slot==="full"){startTime=null;endTime=null;}
+    if(slot==="am"){startTime="08:00";endTime="11:30";fraction=.5;}
+    if(slot==="pm"){startTime="13:00";endTime="16:30";fraction=.5;}
+    if(slot==="custom") {if(!startTime||!endTime||minutes(endTime)<=minutes(startTime))return alert("Horaires invalides");fraction=(minutes(endTime)-minutes(startTime))/420;if(fraction>1)return alert("Maximum 7 heures par créneau");}
+    const base={project_id:form.project_id,title:form.title.trim()||draftTasks[0]?.label||projectNameLocal(form.project_id),start_date:form.start_date,end_date:end,start_time:startTime,end_time:endTime,day_fraction:fraction,color:projectColor(form.project_id),notes:form.notes,materials_to_prepare:form.materials_to_prepare};
+    const rows:any[]=[];
+    for(const id of form.employee_ids){let d=form.start_date;while(d<=end){const date=new Date(d+"T12:00:00Z");if(!skipWeekend||![0,6].includes(date.getUTCDay()))rows.push({...base,employee_id:id,start_date:d,end_date:d,...(editing&&editing.employee_id===id?{employee_name_snapshot:editing.employee_name_snapshot,employee_daily_cost_snapshot:editing.employee_daily_cost_snapshot}:employeeSnapshot(id))});date.setUTCDate(date.getUTCDate()+1);d=date.toISOString().slice(0,10);if(rows.length>1000)return alert("Période trop longue");}}
+    if(!rows.length)return alert("Aucun jour sélectionné");
+    if(!editing){for(let i=rows.length-1;i>0;i--){const a=rows[i-1],b=rows[i];if(a.employee_id===b.employee_id&&Date.parse(b.start_date)-Date.parse(a.end_date)===86400000){a.end_date=b.end_date;rows.splice(i,1);}}}
+    if(editing&&!dayEdit){rows.splice(0,rows.length,{...base,employee_id:form.employee_ids[0],...(editing.employee_id===form.employee_ids[0]?{employee_name_snapshot:editing.employee_name_snapshot,employee_daily_cost_snapshot:editing.employee_daily_cost_snapshot}:employeeSnapshot(form.employee_ids[0]))});}
+    if(dayEdit&&(rows.length!==1||end!==form.start_date))return alert("Une seule journée requise");
+    setSaving(true);try {const r=await supabase.rpc("asb_save_planning_v129",{rows,tasks:draftTasks,edit_id:editing?.id||null,selected_day:dayEdit});if(r.error)throw r.error;setEditing(null);setDayEdit(null);setShowForm(false);setForm(emptyForm);await refreshAll();await loadTasks();}catch(err:any){alert(err.message||String(err))}finally{setSaving(false)}
   }
 
   async function deletePlanning(item: any, day?:string) {
@@ -2147,12 +2134,11 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
         <Card id="planning-form" className="border-l-8" style={{ borderLeftColor: form.project_id ? projectColor(form.project_id) : "#e2e8f0" }}>
           <form onSubmit={savePlanning} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <Field label="Chantier"><Select value={form.project_id} onChange={(e: any) => setForm({ ...form, project_id: e.target.value, employee_ids: dayEdit?form.employee_ids:[] })}><option value="">Choisir chantier</option>{projects.filter((p:any)=>activeProjects.includes(p)||(editing && p.id===editing.project_id)).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
-            <Field label="Tâche"><Input value={form.title} onChange={(e: any) => setForm({ ...form, title: e.target.value })} placeholder="Ex : Pose isolation, RDV client..." /></Field>
-            <Field label="Date début"><Input type="date" value={form.start_date} onChange={(e: any) => setForm({ ...form, start_date: e.target.value })} /></Field>
+            <Field label="Chantier"><Select value={form.project_id} onChange={(e: any) => setForm({ ...form, project_id: e.target.value })}><option value="">Choisir chantier</option>{projects.filter((p:any)=>activeProjects.includes(p)||(editing && p.id===editing.project_id)).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+            <Field label="Intitulé (facultatif)"><Input value={form.title} onChange={(e: any) => setForm({ ...form, title: e.target.value })} placeholder="Ex : Pose isolation, RDV client..." /></Field>
+            <Field label="Date début"><Input type="date" value={form.start_date} onChange={(e: any) => setForm({ ...form, start_date: e.target.value, end_date: form.end_date<e.target.value?e.target.value:form.end_date })} /></Field>
             <Field label="Date fin"><Input type="date" value={form.end_date} onChange={(e: any) => setForm({ ...form, end_date: e.target.value })} /></Field>
-            <Field label="Heure début"><Input type="time" value={form.start_time} onChange={(e: any) => setForm({ ...form, start_time: e.target.value })} /></Field>
-            <Field label="Heure fin"><Input type="time" value={form.end_time} onChange={(e: any) => setForm({ ...form, end_time: e.target.value })} /></Field>
+            <div className="md:col-span-2 xl:col-span-3 rounded-xl bg-slate-50 p-3"><div className="mb-2 font-bold">Durée de l’intervention</div><div className="flex flex-wrap gap-2">{[["full","Journée entière"],["am","Matin · 0,5 j"],["pm","Après-midi · 0,5 j"],["custom","Horaires libres"],...(slot==="legacy"?[["legacy","Horaires historiques"]]:[])].map(([v,l])=><Button key={v} type="button" variant={slot===v?"primary":"secondary"} onClick={()=>setSlot(v)}>{l}</Button>)}</div>{slot==="custom"&&<div className="mt-3 grid grid-cols-2 gap-2"><Field label="Début"><Input type="time" value={form.start_time} onChange={(e:any)=>setForm({...form,start_time:e.target.value})}/></Field><Field label="Fin"><Input type="time" value={form.end_time} onChange={(e:any)=>setForm({...form,end_time:e.target.value})}/></Field><p className="text-xs">Base de calcul : 7 h par jour, hors pause.</p></div>}{!editing&&<label className="mt-3 block text-sm"><input type="checkbox" checked={skipWeekend} onChange={e=>setSkipWeekend(e.target.checked)}/> Exclure les week-ends</label>}</div>
 
             <div className="md:col-span-2 xl:col-span-3">
               <div className="mb-2 text-xs font-bold uppercase text-slate-500">Salariés à planifier</div>
@@ -2174,7 +2160,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
             <div className="md:col-span-2 xl:col-span-3"><Field label="Notes"><Textarea value={form.notes} onChange={(e: any) => setForm({ ...form, notes: e.target.value })} /></Field></div>
             {form.materials_to_prepare?.trim()&&<div className="md:col-span-2 xl:col-span-3 rounded-lg bg-amber-50 p-3"><Field label="Ancien matériel global (à répartir entre les prestations)"><Textarea value={form.materials_to_prepare} onChange={(e:any)=>setForm({...form,materials_to_prepare:e.target.value})}/></Field></div>}<div className="md:col-span-2 xl:col-span-3 space-y-2"><h3 className="font-black">Prestations à réaliser (facultatif)</h3>{editing?.task_group&&<p className="text-sm">Les prestations collectives sont partagées avec les autres salariés de cette intervention.</p>}{draftTasks.map((t,i)=><div key={t.id} className="flex flex-wrap gap-2 rounded-xl border p-2"><Input value={t.label} placeholder="Prestation" onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,label:e.target.value}:x))}/><Select value={t.employee_id||""} onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,employee_id:e.target.value||null}:x))}><option value="">Collective</option>{employees.filter((e:any)=>form.employee_ids.includes(e.id)|| (editing?.task_group&&planning.some((p:any)=>p.task_group===editing.task_group&&p.employee_id===e.id))).map((e:any)=><option key={e.id} value={e.id}>Individuelle – {e.firstname} {e.lastname}</option>)}</Select><Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>old.filter((_,j)=>j!==i))}>Supprimer</Button><div className="w-full"><Field label="Matériel à prévoir"><Textarea value={t.materials_to_prepare||""} onChange={(e:any)=>setDraftTasks(old=>old.map((x,j)=>j===i?{...x,materials_to_prepare:e.target.value}:x))} placeholder="Matériel, quantités et outillage"/></Field></div></div>)}<Button type="button" variant="secondary" onClick={()=>setDraftTasks(old=>[...old,{id:crypto.randomUUID(),label:"",employee_id:null,materials_to_prepare:""}])}>+ Ajouter une prestation</Button></div>
             <div className="flex flex-wrap gap-2 md:col-span-2 xl:col-span-3">
-              <Button>{editing ? "Enregistrer la modification" : "Ajouter au planning"}</Button>
+              <Button disabled={saving}>{saving?"Enregistrement…":editing ? "Enregistrer la modification" : "Ajouter au planning"}</Button>
               <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setEditing(null); setForm(emptyForm); }}>Annuler</Button>
             </div>
           </form>
@@ -2241,7 +2227,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     <div>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <Section title="Planning des équipes" subtitle="Une couleur = un chantier. Les salariés prennent automatiquement la couleur du chantier." />
-        <div className="flex gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={openCreatePlanning}>+ Créer planning</Button></div>
+        <div className="flex gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={()=>openCreatePlanning()}>+ Créer planning</Button></div>
       </div>
 
 
@@ -2355,8 +2341,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                 return (
                   <div key={`${emp.id}-${formatDate(day)}`} onDragOver={ev=>{ev.preventDefault();ev.dataTransfer.dropEffect="move"}} onDrop={ev=>{ev.preventDefault();void dropPlan(emp.id,day)}} className="min-h-16 border-l p-2">
                     <div className="space-y-1">
-                      {dayEvents.length===0&&<span className="text-xs text-slate-400">—</span>}{dayEvents.length>1&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
-                      {dayEvents.map((e: any) => {
+                      <button type="button" className="text-xs text-slate-500 hover:underline" onClick={()=>openCreatePlanning(emp.id,formatDate(day))}>+ Intervention</button>{dayEvents.some((a:any,i:number)=>dayEvents.slice(i+1).some((b:any)=>planningOverlap(a,b)))&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
+                      {[...dayEvents].sort((a:any,b:any)=>(a.start_time||"").localeCompare(b.start_time||"")).map((e: any) => {
                         const bg = projectColor(e.project_id);
                         const textColor = isLightColor(bg)?"#0f172a":"#ffffff";
                         return (
@@ -3730,7 +3716,7 @@ function Management({ openClients, projects, photos = [], docs = [], notes = [],
     const revenueTotal = myRevenues.reduce((s: number, r: any) => s + amountHT(r), 0);
     const revenueTVA = myRevenues.reduce((s: number, r: any) => s + amountTVA(r), 0);
     const netDeductibleTVA = Math.max(0, supplierTVA - returnsTVA);
-    const laborTotal = planning.filter((p: any) => p.project_id === projectId && (!usePeriodFilter || overlapsPeriod(p.start_date, p.end_date))).reduce((s: number, p: any) => s + daysBetween(p.start_date, p.end_date) * employeeCost(p.employee_id, p), 0);
+    const laborTotal = planning.filter((p: any) => p.project_id === projectId && (!usePeriodFilter || overlapsPeriod(p.start_date, p.end_date))).reduce((s: number, p: any) => s + planningDays(p,usePeriodFilter?periodStart:undefined,usePeriodFilter?periodEnd:undefined) * employeeCost(p.employee_id, p), 0);
     const margin = revenueTotal - supplierTotal - laborTotal;
     const marginRate = revenueTotal > 0 ? Math.round((margin / revenueTotal) * 100) : 0;
     return { grossSupplierTotal, supplierTotal, supplierTVA, returnsTotal, returnsTVA, revenueTotal, revenueTVA, netDeductibleTVA, laborTotal, margin, marginRate, tvaBalance: revenueTVA - netDeductibleTVA };
@@ -4632,7 +4618,7 @@ function Management({ openClients, projects, photos = [], docs = [], notes = [],
             <div class="section">
               <h2>Temps salariés / planning</h2>
               <table><thead><tr><th>Salarié</th><th>Début</th><th>Fin</th><th class="num">Jours</th><th class="num">Coût jour</th><th class="num">Coût estimé</th></tr></thead><tbody>
-                ${projectPlanning.map((pl: any) => { const days = daysBetween(pl.start_date, pl.end_date); const cost = employeeCost(pl.employee_id, pl); return `<tr><td><b>${employeeLabel(pl.employee_id)}</b></td><td>${pl.start_date || ""}</td><td>${pl.end_date || ""}</td><td class="num">${days}</td><td class="num">${money(cost)}</td><td class="num">${money(days * cost)}</td></tr>`; }).join("") || `<tr><td colspan="6">Aucun temps salarié lié au chantier.</td></tr>`}
+                ${projectPlanning.map((pl: any) => { const days = planningDays(pl); const cost = employeeCost(pl.employee_id, pl); return `<tr><td><b>${employeeLabel(pl.employee_id)}</b></td><td>${pl.start_date || ""}</td><td>${pl.end_date || ""}</td><td class="num">${days}</td><td class="num">${money(cost)}</td><td class="num">${money(days * cost)}</td></tr>`; }).join("") || `<tr><td colspan="6">Aucun temps salarié lié au chantier.</td></tr>`}
               </tbody></table>
             </div>
             <p class="note">Document interne ASB — rapport de gestion et rentabilité. Ne pas transmettre au client sans validation.</p>
@@ -4698,7 +4684,7 @@ function Management({ openClients, projects, photos = [], docs = [], notes = [],
       <div className="grid gap-4 md:grid-cols-6"><Card className="border-l-4 border-emerald-500"><p className="text-xs font-black uppercase text-slate-500">CA HT</p><p className="mt-2 text-xl font-black text-emerald-700">{money(s.revenueTotal)}</p></Card><Card className="border-l-4 border-red-500"><p className="text-xs font-black uppercase text-slate-500">Achats HT</p><p className="mt-2 text-xl font-black text-red-600">{money(s.supplierTotal)}</p></Card><Card className="border-l-4 border-blue-500"><p className="text-xs font-black uppercase text-slate-500">MO</p><p className="mt-2 text-xl font-black text-blue-700">{money(s.laborTotal)}</p></Card><Card className="border-l-4 border-slate-500"><p className="text-xs font-black uppercase text-slate-500">Marge</p><p className={s.margin >= 0 ? "mt-2 text-xl font-black text-emerald-700" : "mt-2 text-xl font-black text-red-600"}>{money(s.margin)}</p></Card><Card className="border-l-4 border-purple-500"><p className="text-xs font-black uppercase text-slate-500">TVA</p><p className="mt-2 text-xl font-black text-purple-700">{money(Math.abs(s.tvaBalance))}</p><p className="text-xs text-slate-500">{s.tvaBalance >= 0 ? "TVA due" : "TVA récupérable"}</p></Card><Card className="border-l-4 border-emerald-500"><p className="text-xs font-black uppercase text-slate-500">Rentabilité</p><p className={s.marginRate >= 0 ? "mt-2 text-xl font-black text-emerald-700" : "mt-2 text-xl font-black text-red-600"}>{s.marginRate}%</p></Card></div>
       <div className="grid gap-5 xl:grid-cols-3"><Card><h3 className="mb-3 text-lg font-black">Informations chantier</h3><div className="space-y-2 text-sm"><p><b>Client :</b> {p.client || "Non renseigné"}</p><p><b>Adresse :</b> {p.address || "Non renseignée"}</p><p><b>Statut :</b> {p.status === "archive" ? "Archivé" : "Actif"}</p><p><b>Début :</b> {formatDisplayDate(p.start_date)}</p><p><b>Fin prévue :</b> {formatDisplayDate(p.end_date)}</p><p><b>Description :</b><br />{p.description || "Aucune description."}</p></div></Card><Card><h3 className="mb-3 text-lg font-black">Répartition chantier HT</h3><SimplePie values={[{ label: "CA HT", value: s.revenueTotal }, { label: "Achats HT", value: s.supplierTotal }, { label: "Main d’œuvre", value: s.laborTotal }]} /></Card><Card><h3 className="mb-3 text-lg font-black">Documents chantier</h3><div className="space-y-2">{projectDocs.slice(0, 8).map((d: any) => <a key={d.id} href={d.file_url} target="_blank" className="flex justify-between rounded-2xl border bg-slate-50 p-3 text-sm font-bold"><span>{d.name || "Document"}</span><span>Voir</span></a>)}{projectDocs.length === 0 && <p className="text-sm text-slate-500">Aucun document.</p>}</div></Card></div>
       <Card><h3 className="mb-4 text-lg font-black">Photos du chantier</h3><div className="grid gap-3 md:grid-cols-4">{projectPhotos.slice(0, 12).map((ph: any) => <a key={ph.id} href={ph.file_url} target="_blank" className="block overflow-hidden rounded-2xl border bg-white"><img src={ph.file_url} className="h-36 w-full object-cover" /><div className="p-2 text-xs font-bold">{ph.title || "Photo"}</div></a>)}{projectPhotos.length === 0 && <p className="text-sm text-slate-500">Aucune photo.</p>}</div></Card>
-      <div className="grid gap-5 xl:grid-cols-2"><Card><h3 className="mb-4 text-lg font-black">Factures clients</h3><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-xs uppercase text-slate-500"><th className="p-3">Date</th><th className="p-3">Libellé</th><th className="p-3">HT</th><th className="p-3">TVA</th><th className="p-3">TTC</th></tr></thead><tbody>{projectRevenues.map((r: any) => <tr key={r.id} className="border-t"><td className="p-3">{formatDisplayDate(r.billing_date)}</td><td className="p-3 font-bold">{r.label || "Facturation client"}</td><td className="p-3">{money(amountHT(r))}</td><td className="p-3">{money(amountTVA(r))}</td><td className="p-3 font-black">{money(amountTTC(r))}</td></tr>)}{projectRevenues.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-500">Aucune facture client.</td></tr>}</tbody></table></div></Card><Card><h3 className="mb-4 text-lg font-black">Achats, retours et main d’œuvre</h3><div className="space-y-4"><div><b>Factures d’achats</b>{projectInvoices.map((i: any) => <div key={i.id} className="mt-2 rounded-xl bg-red-50 p-3 text-sm">{formatDisplayDate(i.invoice_date)} · {i.supplier || "Fournisseur"} · <b>{money(amountHT(i))} HT</b></div>)}{projectInvoices.length === 0 && <p className="text-sm text-slate-500">Aucun achat.</p>}</div><div><b>Retours</b>{projectReturns.map((r: any) => <div key={r.id} className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm">{formatDisplayDate(r.return_date)} · {r.supplier || "Retour"} · <b>{money(amountHT(r))} HT</b></div>)}{projectReturns.length === 0 && <p className="text-sm text-slate-500">Aucun retour.</p>}</div><div><b>Main d’œuvre / planning</b>{projectPlanning.map((pl: any) => <div key={pl.id} className="mt-2 rounded-xl bg-blue-50 p-3 text-sm"><b>{employeeNameById(pl.employee_id)}</b> · {formatDisplayRange(pl.start_date, pl.end_date)} · {daysBetween(pl.start_date, pl.end_date)} jour(s) · <b>{money(daysBetween(pl.start_date, pl.end_date) * employeeCost(pl.employee_id))}</b></div>)}{projectPlanning.length === 0 && <p className="text-sm text-slate-500">Aucune main d’œuvre liée.</p>}</div></div></Card></div>
+      <div className="grid gap-5 xl:grid-cols-2"><Card><h3 className="mb-4 text-lg font-black">Factures clients</h3><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-xs uppercase text-slate-500"><th className="p-3">Date</th><th className="p-3">Libellé</th><th className="p-3">HT</th><th className="p-3">TVA</th><th className="p-3">TTC</th></tr></thead><tbody>{projectRevenues.map((r: any) => <tr key={r.id} className="border-t"><td className="p-3">{formatDisplayDate(r.billing_date)}</td><td className="p-3 font-bold">{r.label || "Facturation client"}</td><td className="p-3">{money(amountHT(r))}</td><td className="p-3">{money(amountTVA(r))}</td><td className="p-3 font-black">{money(amountTTC(r))}</td></tr>)}{projectRevenues.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-500">Aucune facture client.</td></tr>}</tbody></table></div></Card><Card><h3 className="mb-4 text-lg font-black">Achats, retours et main d’œuvre</h3><div className="space-y-4"><div><b>Factures d’achats</b>{projectInvoices.map((i: any) => <div key={i.id} className="mt-2 rounded-xl bg-red-50 p-3 text-sm">{formatDisplayDate(i.invoice_date)} · {i.supplier || "Fournisseur"} · <b>{money(amountHT(i))} HT</b></div>)}{projectInvoices.length === 0 && <p className="text-sm text-slate-500">Aucun achat.</p>}</div><div><b>Retours</b>{projectReturns.map((r: any) => <div key={r.id} className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm">{formatDisplayDate(r.return_date)} · {r.supplier || "Retour"} · <b>{money(amountHT(r))} HT</b></div>)}{projectReturns.length === 0 && <p className="text-sm text-slate-500">Aucun retour.</p>}</div><div><b>Main d’œuvre / planning</b>{projectPlanning.map((pl: any) => <div key={pl.id} className="mt-2 rounded-xl bg-blue-50 p-3 text-sm"><b>{employeeNameById(pl.employee_id)}</b> · {formatDisplayRange(pl.start_date, pl.end_date)} · {planningDays(pl)} jour(s) · <b>{money(planningDays(pl) * employeeCost(pl.employee_id,pl))}</b></div>)}{projectPlanning.length === 0 && <p className="text-sm text-slate-500">Aucune main d’œuvre liée.</p>}</div></div></Card></div>
       <div className="grid gap-5 xl:grid-cols-3"><Card><h3 className="mb-3 text-lg font-black">Notes</h3>{projectNotes.map((n: any) => <div key={n.id} className="mb-2 rounded-xl bg-slate-50 p-3 text-sm"><b>{n.title || "Note"}</b><p>{n.content || n.note || ""}</p></div>)}{projectNotes.length === 0 && <p className="text-sm text-slate-500">Aucune note.</p>}</Card><Card><h3 className="mb-3 text-lg font-black">Matériel à prévoir</h3>{projectMaterials.map((m: any) => <div key={m.id} className="mb-2 rounded-xl bg-amber-50 p-3 text-sm"><b>{m.title || "Matériel"}</b><p>{m.content || m.description || ""}</p></div>)}{projectMaterials.length === 0 && <p className="text-sm text-slate-500">Aucun matériel.</p>}</Card><Card><h3 className="mb-3 text-lg font-black">Points de vigilance</h3>{projectVigilance.map((v: any) => <div key={v.id} className="mb-2 rounded-xl bg-red-50 p-3 text-sm"><b>{v.title || "Vigilance"}</b><p>{v.content || v.description || ""}</p></div>)}{projectVigilance.length === 0 && <p className="text-sm text-slate-500">Aucun point de vigilance.</p>}</Card></div>
     </div>;
   }
