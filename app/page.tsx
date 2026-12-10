@@ -3,6 +3,7 @@
 import {TeamEditor} from "./V131";
 import {GroupTasks,Qualifications,qualifications,métiers} from "./V130";
 import { useEffect, useRef, useState } from "react";
+import {Prestations} from "./V132";
 import {AccessPanel,TaskOverview,MaterialInbox} from "./V114";
 import {AdminMessages,TaskActions} from "./V120";
 import PushSettings,{removePush} from "./PushSettings";
@@ -150,6 +151,7 @@ export default function Page() {
   const [active, setActive] = useState("dashboard");
   useEffect(()=>{const k=new URLSearchParams(window.location.search).get("push");if(k==="material")setActive("storekeeper");else if(k==="done")setActive("planning");},[]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [compactNav,setCompactNav]=useState(false);
   const [loading, setLoading] = useState(true);
 
   const [projects, setProjects] = useState<any[]>([]);
@@ -356,8 +358,8 @@ export default function Page() {
   if (userRole !== "admin") return <main className="p-8">Accès non autorisé. Vérifiez la migration V113 et votre compte. <Button onClick={signOut}>Déconnexion</Button></main>;
   return (
     <div className="asb-shell min-h-screen bg-slate-50 text-slate-900">
-      <aside className="asb-sidebar fixed left-0 top-0 hidden h-full w-64 overflow-y-auto p-4 lg:block">
-        <div className="mb-5 rounded-xl bg-white p-3 text-slate-900">
+      <aside className={`asb-sidebar fixed left-0 top-0 hidden h-full overflow-y-auto p-3 lg:block ${compactNav?"w-20":"w-52"}`}><button className="mb-2 w-full rounded border border-white/30 p-2 text-sm" onClick={()=>setCompactNav(!compactNav)} aria-label="Réduire ou agrandir le menu">{compactNav?"»":"« Réduire"}</button>
+        <div className={compactNav?"hidden":"mb-5 rounded-xl bg-white p-3 text-slate-900"}>
           <img src="/logo-asb.png" alt="ASB" className="mx-auto h-20 w-auto object-contain" />
           <div className="mt-3 text-center text-2xl font-black">ASB Intranet</div>
           <div className="mt-1 text-center text-sm text-slate-500">Suivi chantier mobile</div>
@@ -368,18 +370,18 @@ export default function Page() {
             const Icon = m.icon;
             return (
               <button key={m.id} onClick={() => openModule(m.id)} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold ${(active === m.id || (active === "clients" && m.id === "management")) ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                <Icon size={18} /> {m.title}
+                <Icon size={18} className="shrink-0"/> {!compactNav&&m.title}
               </button>
             );
           })}
         </nav>
 
         <Button variant="secondary" className="mt-6 w-full" onClick={signOut}>
-          <LogOut size={16} className="mr-2" /> Déconnexion
+          <LogOut size={16} className="mr-2" /> {!compactNav&&"Déconnexion"}
         </Button>
       </aside>
 
-      <main className="lg:ml-64 min-w-0">
+      <main className={`min-w-0 ${compactNav?"lg:ml-20":"lg:ml-52"}`}>
         <header className="asb-header sticky top-0 z-20 p-3 lg:px-6">
           <div className="flex items-center justify-between gap-3"><div className="truncate text-xs text-slate-200">Connecté : {session.user.email}</div><details className="relative shrink-0"><summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-sm">Compte ▾</summary><div className="absolute right-0 top-full z-50 rounded-lg border bg-white p-2 text-slate-900 shadow-lg"><div className="w-[min(320px,80vw)]"><PushSettings admin/></div><button className="flex items-center gap-2 whitespace-nowrap p-2" onClick={signOut}><LogOut size={16}/> Déconnexion</button></div></details></div>
           <h1 className="text-3xl font-black">{active === "clients" ? "Gestion / Clients / CDC" : menu.find((m) => m.id === active)?.title}</h1>
@@ -2222,9 +2224,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
 
 
-      <Card className="mb-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid flex-1 gap-3 md:grid-cols-2">
+      <Card className="mb-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="grid flex-1 gap-2 md:grid-cols-3">
             <Field label="Recherche chantier"><Input value={search} onChange={(e: any) => setSearch(e.target.value)} placeholder="Nom chantier, client, adresse..." /></Field>
             <Field label="Qualification"><Select value={jobFilter} onChange={(e:any)=>setJobFilter(e.target.value)}><option value="all">Tous les métiers</option>{Array.from(new Set([...métiers,...employees.flatMap(qualifications)])).sort().map((j:any)=><option key={j}>{j}</option>)}</Select></Field><Field label="Salarié"><Select value={employeeFilter} onChange={(e: any) => setEmployeeFilter(e.target.value)}><option value="all">Tous les salariés actifs</option>{activeEmployees.map((e: any) => <option key={e.id} value={e.id}>{e.firstname} {e.lastname}</option>)}</Select></Field>
           </div>
@@ -2236,7 +2238,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
         </div>
       </Card>
 
-      {view==="tasks"&&<TaskOverview employees={employees} projects={projects} planning={planning} tasks={taskRows} start={formatDate(weekStart)} end={formatDate(addDays(weekStart,6))} employeeFilter={employeeFilter} search={search} reload={loadTasks}/>}
+      {view==="tasks"&&<Prestations refresh={refreshAll} employees={employees} projects={projects} planning={planning} tasks={taskRows} start={formatDate(weekStart)} end={formatDate(addDays(weekStart,6))} employeeFilter={employeeFilter} search={search} reload={loadTasks}/>}
       {view==="month"&&<Card className="mb-5 overflow-hidden p-3 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -2309,9 +2311,9 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)} · {p.title}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
       {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label><span className="ml-4 text-xs text-slate-500">Glisser une carte pour déplacer · ↔ Fin pour ajuster la durée</span></div>}
       {view==="week"&&<div className="space-y-3 lg:hidden"><div className="grid grid-cols-7 gap-1">{week.map((d,i)=><button key={i} onClick={()=>setMobileDay(i)} className={`rounded-lg border py-3 text-xs ${mobileDay===i?"bg-slate-900 text-white":"bg-white"}`}>{d.toLocaleDateString("fr-FR",{weekday:"short"})}<br/><b>{d.getDate()}</b></button>)}</div>{Array.from(new Set<string>(eventsForDate(week[mobileDay]).filter(p=>orderedEmployees.some(e=>e.id===p.employee_id)).map(p=>p.project_id))).map(id=>{const rows=eventsForDate(week[mobileDay]).filter(p=>p.project_id===id&&orderedEmployees.some(e=>e.id===p.employee_id));return <div key={id} className="rounded-xl border bg-white p-3" style={{borderLeft:`5px solid ${projectColor(id)}`}}><h3 className="font-black">{projectNameLocal(id,rows[0])}</h3>{rows.map(p=><button key={p.id} className="block w-full border-t py-3 text-left" onClick={()=>setDetail([{...p,selectedDay:formatDate(week[mobileDay])}])}>{employeeName(p.employee_id)} · {p.title}<br/><small>{p.start_time?`${p.start_time.slice(0,5)} – ${p.end_time?.slice(0,5)||""}`:"Journée"} · Modifier / Prestations</small></button>)}</div>})}<div className="rounded-xl border bg-white p-3"><b>Salariés sans affectation</b>{orderedEmployees.filter(e=>!planning.some((p:any)=>p.employee_id===e.id&&p.start_date<=formatDate(week[mobileDay])&&(p.end_date||p.start_date)>=formatDate(week[mobileDay]))).map(e=><button key={e.id} className="block w-full border-t py-3 text-left" onClick={()=>openCreatePlanning(e.id,formatDate(week[mobileDay]))}>+ {employeeName(e.id)}</button>)}</div></div>}
-      {view==="week"&&<div className="hidden overflow-x-auto rounded-3xl border bg-white shadow-sm lg:block">
-        <div className="min-w-[980px]">
-          <div className="grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
+      {view==="week"&&<div className="hidden overflow-auto max-h-[72vh] rounded-xl border bg-white shadow-sm lg:block">
+        <div className="min-w-[850px]">
+          <div className="sticky top-0 z-20 grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
             <div className="p-4 text-sm font-black text-slate-600">Salarié</div>
             {shownDays.map((day) => (
               <div key={formatDate(day)} className="border-l p-4 text-center">
@@ -2323,14 +2325,14 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
 
           {orderedEmployees.map((emp: any) => (
             <div key={emp.id} className="grid border-b last:border-b-0" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
-              <div className="sticky left-0 z-10 border-r bg-white p-4">
+              <div className="sticky left-0 z-10 border-r bg-white p-2">
                 <button className="font-black underline" onClick={()=>{setWeekEmployee(emp.id);setWeekDate(weekStart)}}>{emp.firstname}</button>
                 <div className="text-sm text-slate-500">{emp.lastname}</div><div className="text-xs text-slate-500">{qualifications(emp).join(" · ")}</div>
               </div>
               {shownDays.map((day) => {
                 const dayEvents = eventsForEmployeeAndDate(emp.id, day);
                 return (
-                  <div key={`${emp.id}-${formatDate(day)}`} onDragOver={ev=>{ev.preventDefault();ev.dataTransfer.dropEffect="move"}} onDrop={ev=>{ev.preventDefault();void dropPlan(emp.id,day)}} className="min-h-16 border-l p-2">
+                  <div key={`${emp.id}-${formatDate(day)}`} onDragOver={ev=>{ev.preventDefault();ev.dataTransfer.dropEffect="move"}} onDrop={ev=>{ev.preventDefault();void dropPlan(emp.id,day)}} className="min-h-14 border-l p-1">
                     <div className="space-y-1">
                       <button type="button" className="text-xs text-slate-500 hover:underline" onClick={()=>openCreatePlanning(emp.id,formatDate(day))}>+ Intervention</button>{dayEvents.some((a:any,i:number)=>dayEvents.slice(i+1).some((b:any)=>planningOverlap(a,b)))&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
                       {[...dayEvents].sort((a:any,b:any)=>(a.start_time||"").localeCompare(b.start_time||"")).map((e: any) => {
@@ -2341,10 +2343,10 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                             <button type="button" onClick={() => setDetail([{...e,selectedDay:formatDate(day)}])} className="block w-full text-left">
                               <div className="text-sm font-black leading-tight">{projectNameLocal(e.project_id, e)}</div>
                               <div className="mt-1 text-xs opacity-90">{e.title}</div>
-                              <div className="mt-1 text-[11px] opacity-80">{projectAddress(e.project_id)}</div>
+                              
                               {(e.start_time || e.end_time) && <div className="mt-2 text-xs font-black">{e.start_time || ""}{e.end_time ? ` - ${e.end_time}` : ""}</div>}
                             </button>
-                            <div className="mt-1 flex flex-wrap gap-1"><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>openEditPlanning(e,formatDate(day))}>Modifier jour</button><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>deletePlanning(e,formatDate(day))}>Supprimer jour</button></div><span draggable={!moving} onDragStart={ev=>{ev.stopPropagation();ev.dataTransfer.setData("text/plain",e.id);dragRef.current={id:e.id,anchor:formatDate(day),resize:true};ev.dataTransfer.effectAllowed="move"}} onDragEnd={()=>dragRef.current=null} className="mt-1 block cursor-ew-resize border-t border-current text-right text-[10px]" title="Glisser vers la nouvelle date de fin">↔ Fin</span>
+                            <div className="mt-1 flex flex-wrap gap-1 opacity-70 hover:opacity-100"><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>openEditPlanning(e,formatDate(day))}>Modifier jour</button><button type="button" className="rounded bg-white/80 px-1 text-[10px] text-slate-900" onClick={()=>deletePlanning(e,formatDate(day))}>Supprimer jour</button></div><span draggable={!moving} onDragStart={ev=>{ev.stopPropagation();ev.dataTransfer.setData("text/plain",e.id);dragRef.current={id:e.id,anchor:formatDate(day),resize:true};ev.dataTransfer.effectAllowed="move"}} onDragEnd={()=>dragRef.current=null} className="mt-1 block cursor-ew-resize border-t border-current text-right text-[10px]" title="Glisser vers la nouvelle date de fin">↔ Fin</span>
                           </div>
                         );
                       })}

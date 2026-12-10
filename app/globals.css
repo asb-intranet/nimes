@@ -20,3 +20,4 @@ body { background:#f2f5f9; color:#10233d; }
 .asb-employee input[type=checkbox] {width:24px;height:24px;accent-color:#15803d;flex-shrink:0;}
 .asb-bottom {padding-bottom:calc(12px + env(safe-area-inset-bottom));}
 @media(max-width:640px){.asb-content {overflow-x:auto;} .asb-content input,.asb-content select,.asb-content textarea,.asb-employee input,.asb-employee select,.asb-employee textarea {font-size:16px;} .asb-header h1{font-size:1.35rem;} }
+@media(max-width:1023px){.asb-content{padding-bottom:calc(100px + env(safe-area-inset-bottom));}.asb-bottom button{min-height:48px;}.asb-employee .asb-bottom button{font-size:13px;padding:10px 6px;}.asb-header h1{font-size:1.35rem;}}
