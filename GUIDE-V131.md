@@ -1,0 +1,6 @@
+# V131 – planning collectif et mobile
+Prérequis : V130 et SQL V129/V130 installés. Sauvegarder la base puis exécuter supabase/schema-v131.sql avant le déploiement. Aucun changement de variables Vercel.
+Depuis une intervention, modifier les cases de la semaine (libre, journée, matin, après-midi), puis enregistrer. Changer la date pour prolonger. Les modifications sont transactionnelles et conservent le task_group et les prestations. Les créneaux personnalisés restent dans les actions avancées. Les groupes historiques déjà séparés ne sont pas fusionnés. Ne pas supprimer toutes les affectations d'un groupe si ses prestations doivent rester accessibles.
+Sur mobile : navigation inférieure et vue quotidienne par chantier. Les autres vues historiques restent disponibles.
+Tests avant production : ajouter/retirer un salarié, retirer un mercredi, prolonger, vérifier les demi-journées et coûts, conflit avec un autre chantier (annulation intégrale), prestations et notifications sur deux comptes. Vérifier les autres modules.
+Limites : pas de nouvelle table d'interventions, pas d'annulation historique, pas de copie inter-chantier en masse ; compilation complète et SQL non exécutés ici. Vérification syntaxique TypeScript seulement.

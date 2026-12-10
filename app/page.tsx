@@ -1,5 +1,6 @@
 "use client";
 
+import {TeamEditor} from "./V131";
 import {GroupTasks,Qualifications,qualifications,métiers} from "./V130";
 import { useEffect, useRef, useState } from "react";
 import {AccessPanel,TaskOverview,MaterialInbox} from "./V114";
@@ -382,23 +383,6 @@ export default function Page() {
         <header className="asb-header sticky top-0 z-20 p-3 lg:px-6">
           <div className="flex items-center justify-between gap-3"><div className="truncate text-xs text-slate-200">Connecté : {session.user.email}</div><details className="relative shrink-0"><summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-sm">Compte ▾</summary><div className="absolute right-0 top-full z-50 rounded-lg border bg-white p-2 text-slate-900 shadow-lg"><div className="w-[min(320px,80vw)]"><PushSettings admin/></div><button className="flex items-center gap-2 whitespace-nowrap p-2" onClick={signOut}><LogOut size={16}/> Déconnexion</button></div></details></div>
           <h1 className="text-3xl font-black">{active === "clients" ? "Gestion / Clients / CDC" : menu.find((m) => m.id === active)?.title}</h1>
-          <div className="mt-3 lg:hidden">
-            <Button type="button" variant="secondary" className="w-full justify-center" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
-              ☰ Menu
-            </Button>
-            {mobileMenuOpen && (
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {menu.filter((m) => userRole === "admin" || ["projects", "planning"].includes(m.id)).map((m) => {
-                  const Icon = m.icon;
-                  return (
-                    <Button key={m.id} variant={(active === m.id || (active === "clients" && m.id === "management")) ? "primary" : "secondary"} onClick={() => { openModule(m.id); setMobileMenuOpen(false); }}>
-                      <Icon size={16} className="mr-2" /> {m.title}
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </header>
 
         <section className="asb-content min-w-0 p-3 pb-28 lg:p-6">
@@ -413,6 +397,8 @@ export default function Page() {
           {active === "messages" && userRole === "admin" && <AdminMessages employees={employees}/>}
           {active === "settings" && userRole === "admin" && <AccessSettings session={session} employees={employees} />}
         </section>
+        <nav className="asb-bottom fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-white px-1 pt-2 shadow-lg lg:hidden">{menu.filter(m=>["dashboard","planning","projects","messages"].includes(m.id)&&(userRole==="admin"||["planning","projects"].includes(m.id))).sort((a,b)=>["dashboard","planning","projects","messages"].indexOf(a.id)-["dashboard","planning","projects","messages"].indexOf(b.id)).map(m=>{const Icon=m.icon;return <button key={m.id} onClick={()=>{openModule(m.id);setMobileMenuOpen(false)}} className={`flex min-h-12 flex-col items-center justify-center gap-1 text-xs ${active===m.id?"font-black text-slate-900":"text-slate-500"}`}><Icon size={22}/>{m.id==="dashboard"?"Accueil":m.id==="messages"?"Messages":m.title}</button>})}<button className="flex flex-col items-center justify-center text-xs" onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}><span className="text-xl">☰</span>Plus</button></nav>
+        {mobileMenuOpen&&<div className="fixed inset-x-2 bottom-20 z-50 rounded-xl border bg-white p-3 shadow-xl lg:hidden"><div className="grid grid-cols-2 gap-2">{menu.filter(m=>userRole==="admin"||["projects","planning"].includes(m.id)).map(m=><Button key={m.id} variant="secondary" onClick={()=>{openModule(m.id);setMobileMenuOpen(false)}}>{m.title}</Button>)}<Button variant="secondary" onClick={()=>setMobileMenuOpen(false)}>Fermer</Button></div></div>}
       </main>
     </div>
   );
@@ -1874,6 +1860,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
   };
 
   const [view,setView]=useState("week");
+  const [mobileDay,setMobileDay]=useState(0);
   const [weekends,setWeekends]=useState(false);
   const dragRef=useRef<any>(null);
   const [moving,setMoving]=useState(false);
@@ -2230,7 +2217,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     <div>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <Section title="Planning des équipes" subtitle="Une couleur = un chantier. Les salariés prennent automatiquement la couleur du chantier." />
-        <div className="flex gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={()=>openCreatePlanning()}>+ Créer planning</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={()=>openCreatePlanning()}>+ Créer planning</Button></div>
       </div>
 
 
@@ -2243,7 +2230,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={() => setCursor(addDays(cursor, -7))}>← Semaine</Button>
-            <div className="min-w-48 rounded-2xl bg-slate-50 px-4 py-3 text-center font-black">Semaine du {formatDisplayDate(weekStart)}</div>
+            <div className="min-w-0 rounded-2xl bg-slate-50 px-4 py-3 text-center font-black">Semaine du {formatDisplayDate(weekStart)}</div>
             <Button variant="secondary" onClick={() => setCursor(addDays(cursor, 7))}>Semaine →</Button>
           </div>
         </div>
@@ -2321,7 +2308,8 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
       {(view==="week"||view==="sites")&&<div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[["Salariés planifiés",new Set(weekRows.map(p=>p.employee_id)).size],["Chantiers",siteIds.length],["Jours sans affectation",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>!eventsForEmployeeAndDate(e.id,d).length).length,0)],["Chevauchements potentiels",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>eventsForEmployeeAndDate(e.id,d).length>1).length,0)]].map(([label,n])=><div key={label} className="rounded-xl border bg-white p-4"><div className="text-xs font-bold text-slate-500">{label}</div><div className="text-2xl font-black text-slate-900">{n}</div></div>)}</div>}
       {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)} · {p.title}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
       {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label><span className="ml-4 text-xs text-slate-500">Glisser une carte pour déplacer · ↔ Fin pour ajuster la durée</span></div>}
-      {view==="week"&&<div className="overflow-x-auto rounded-3xl border bg-white shadow-sm">
+      {view==="week"&&<div className="space-y-3 lg:hidden"><div className="grid grid-cols-7 gap-1">{week.map((d,i)=><button key={i} onClick={()=>setMobileDay(i)} className={`rounded-lg border py-3 text-xs ${mobileDay===i?"bg-slate-900 text-white":"bg-white"}`}>{d.toLocaleDateString("fr-FR",{weekday:"short"})}<br/><b>{d.getDate()}</b></button>)}</div>{Array.from(new Set(eventsForDate(week[mobileDay]).filter(p=>orderedEmployees.some(e=>e.id===p.employee_id)).map(p=>p.project_id))).map(id=>{const rows=eventsForDate(week[mobileDay]).filter(p=>p.project_id===id&&orderedEmployees.some(e=>e.id===p.employee_id));return <div key={id} className="rounded-xl border bg-white p-3" style={{borderLeft:`5px solid ${projectColor(id)}`}}><h3 className="font-black">{projectNameLocal(id,rows[0])}</h3>{rows.map(p=><button key={p.id} className="block w-full border-t py-3 text-left" onClick={()=>setDetail([{...p,selectedDay:formatDate(week[mobileDay])}])}>{employeeName(p.employee_id)} · {p.title}<br/><small>{p.start_time?`${p.start_time.slice(0,5)} – ${p.end_time?.slice(0,5)||""}`:"Journée"} · Modifier / Prestations</small></button>)}</div>})}<div className="rounded-xl border bg-white p-3"><b>Salariés sans affectation</b>{orderedEmployees.filter(e=>!planning.some((p:any)=>p.employee_id===e.id&&p.start_date<=formatDate(week[mobileDay])&&(p.end_date||p.start_date)>=formatDate(week[mobileDay]))).map(e=><button key={e.id} className="block w-full border-t py-3 text-left" onClick={()=>openCreatePlanning(e.id,formatDate(week[mobileDay]))}>+ {employeeName(e.id)}</button>)}</div></div>}
+      {view==="week"&&<div className="hidden overflow-x-auto rounded-3xl border bg-white shadow-sm lg:block">
         <div className="min-w-[980px]">
           <div className="grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
             <div className="p-4 text-sm font-black text-slate-600">Salarié</div>
@@ -2370,7 +2358,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           {orderedEmployees.length === 0 && <div className="p-8 text-center text-sm text-slate-500">Aucun salarié à afficher.</div>}
         </div>
       </div>}
-      {detail.length>0&&<div className="fixed inset-0 z-50 bg-black/30" onClick={()=>setDetail([])}><section role="dialog" aria-modal="true" className="absolute right-0 top-0 h-full w-full max-w-xl overflow-auto bg-white p-5 shadow-xl" onClick={e=>e.stopPropagation()}><div className="flex justify-between gap-2"><h2 className="text-xl font-black">{projectNameLocal(detail[0].project_id,detail[0])}</h2><Button variant="secondary" onClick={()=>setDetail([])}>Fermer</Button></div>{detail.map(p=>{const tasks=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===p.employee_id));return <div key={p.id} className="mt-4 rounded-xl border p-4"><b>{employeeName(p.employee_id)} · {p.title}</b><p className="text-sm">{formatDisplayRange(p.start_date,p.end_date)}</p><label className="block text-sm">Journée à modifier ou supprimer <input type="date" className="rounded border p-1" min={p.start_date} max={p.end_date||p.start_date} value={p.selectedDay||p.start_date} onChange={ev=>setDetail(old=>old.map(x=>x.id===p.id?{...x,selectedDay:ev.target.value}:x))}/></label><p className="my-2 text-sm font-bold">{tasks.filter(t=>t.done_at).length}/{tasks.length} prestations réalisées</p>{tasks.map(t=><div key={t.id} className="border-t py-2 text-sm"><span className={t.done_at?"text-green-700":"text-slate-600"}>{t.done_at?"✓":"○"}</span> {t.label}{t.materials_to_prepare&&<div className="mt-1 whitespace-pre-wrap rounded bg-amber-50 p-2">Matériel : {t.materials_to_prepare}</div>}</div>)}<GroupTasks plan={planning.find((x:any)=>x.id===p.id)||p} planning={planning} employees={employees} tasks={taskRows} reload={async()=>{await refreshAll();await loadTasks();}}/><div className="mt-3 flex flex-wrap gap-2"><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p,p.selectedDay||p.start_date)}}>Modifier ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p,p.selectedDay||p.start_date)}}>Supprimer ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p)}}>Modifier période</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p)}}>Supprimer période</Button></div></div>})}</section></div>}
+      {detail.length>0&&<div className="fixed inset-0 z-50 bg-black/30" onClick={()=>setDetail([])}><section role="dialog" aria-modal="true" className="absolute right-0 top-0 h-full w-full max-w-3xl overflow-auto bg-white p-4 pb-24 shadow-xl" onClick={e=>e.stopPropagation()}><div className="sticky top-0 z-10 flex justify-between gap-2 bg-white py-2"><h2 className="text-xl font-black">{projectNameLocal(detail[0].project_id,detail[0])}</h2><Button variant="secondary" onClick={()=>setDetail([])}>Fermer</Button></div>{Array.from(new Map(detail.map(p=>[p.task_group||p.id,p])).values()).map(p=>{const current=planning.find((x:any)=>x.id===p.id)||planning.find((x:any)=>p.task_group&&x.task_group===p.task_group);return current?<div key={p.task_group||p.id} className="my-3 space-y-3"><h3 className="font-bold">{p.title}</h3><TeamEditor plan={current} planning={planning} employees={employees} tasks={taskRows} days={week.map(formatDate)} reload={async()=>{await refreshAll();await loadTasks()}}/></div>:<p key={p.id}>Intervention retirée. Fermer pour actualiser.</p>})}<details className="mt-4 rounded border p-3"><summary>Actions individuelles avancées</summary>{detail.filter(p=>planning.some((x:any)=>x.id===p.id)).map(p=><div key={p.id} className="space-y-2 border-t py-3"><b>{employeeName(p.employee_id)}</b><input type="date" min={p.start_date} max={p.end_date||p.start_date} value={p.selectedDay||p.start_date} onChange={ev=>setDetail(old=>old.map(x=>x.id===p.id?{...x,selectedDay:ev.target.value}:x))}/><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p,p.selectedDay||p.start_date)}}>Modifier ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p,p.selectedDay||p.start_date)}}>Supprimer ce jour</Button><Button variant="secondary" onClick={()=>{setDetail([]);openEditPlanning(p)}}>Modifier période</Button><Button variant="secondary" onClick={()=>{setDetail([]);deletePlanning(p)}}>Supprimer période</Button></div></div>)}</details></section></div>}
       {weekEmployee&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={()=>setWeekEmployee(null)}><section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5" onClick={e=>e.stopPropagation()}><div className="flex justify-between"><h2 className="text-xl font-black">{employeeName(weekEmployee)} – semaine du {formatDisplayDate(startOfWeek(weekDate))}</h2><Button variant="secondary" onClick={()=>setWeekEmployee(null)}>Fermer</Button></div>{planning.filter((p:any)=>p.employee_id===weekEmployee&&p.start_date<=formatDate(addDays(startOfWeek(weekDate),6))&&(p.end_date||p.start_date)>=formatDate(startOfWeek(weekDate))).map((p:any)=>{const list=taskRows.filter(t=>t.task_group===p.task_group&&(!t.employee_id||t.employee_id===weekEmployee));return <div key={p.id} className="my-3 rounded-xl border p-3"><b>{projectNameLocal(p.project_id,p)} – {p.title}</b><p>{list.filter(t=>t.done_at).length}/{list.length} réalisées</p>{list.map(t=><label key={t.id} className="flex gap-2 border-t py-2"><input type="checkbox" checked={!!t.done_at} onChange={async e=>{const r=await supabase.from("asb_tasks").update({done_at:e.target.checked?new Date().toISOString():null,done_by:null}).eq("id",t.id);if(r.error)alert(r.error.message);else await loadTasks()}}/>{t.label} <small>{t.employee_id?"Individuelle":"Collective"}{t.done_by?` · ${employeeName(t.done_by)}`:""}</small></label>)}<GroupTasks plan={planning.find((x:any)=>x.id===p.id)||p} planning={planning} employees={employees} tasks={taskRows} reload={async()=>{await refreshAll();await loadTasks();}}/><Button variant="secondary" onClick={()=>{setWeekEmployee(null);openEditPlanning(p)}}>Modifier</Button></div>})}</section></div>}
     </div>
   );
