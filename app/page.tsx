@@ -149,7 +149,7 @@ export default function Page() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [active, setActive] = useState("dashboard");
-  useEffect(()=>{const k=new URLSearchParams(window.location.search).get("push");if(k==="material")setActive("storekeeper");else if(k==="done")setActive("planning");},[]);
+  useEffect(()=>{const k=new URLSearchParams(window.location.search).get("push");if(k==="material")openModule("storekeeper");else if(k==="done")openModule("planning");},[]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [compactNav,setCompactNav]=useState(false);
   const [loading, setLoading] = useState(true);
@@ -308,15 +308,13 @@ export default function Page() {
   }
 
   function openModule(id: string) {
-    if (["management", "employees"].includes(id)) {
-      const label = id === "management" ? "Gestion" : "Salariés";
-      const key = id === "management" ? "asb_pin_management" : "asb_pin_employees";
-      const expected = localStorage.getItem(key) || "1234";
-      const code = prompt(`Code d'accès ${label}`);
-      if (code !== expected) {
-        alert("Code incorrect");
-        return;
-      }
+    const section = id === "clients" ? "management" : id;
+    const key = "asb_pin_" + section;
+    const stored = localStorage.getItem(key);
+    const expected = stored === null ? (["management", "employees"].includes(section) ? "1234" : "") : stored;
+    if (expected) {
+      const code = prompt(`Code d'accès ${menu.find(m=>m.id===section)?.title || section}`);
+      if (code !== expected) { if(code!==null) alert("Code incorrect"); return; }
     }
     setActive(id);
   }
@@ -388,7 +386,7 @@ export default function Page() {
         </header>
 
         <section className="asb-content min-w-0 p-3 pb-28 lg:p-6">
-          {active === "dashboard" && userRole === "admin" && <Dashboard projects={projects} photos={photos} docs={docs} requests={requests} materials={materials} setActive={setActive} />}
+          {active === "dashboard" && userRole === "admin" && <Dashboard projects={projects} photos={photos} docs={docs} requests={requests} materials={materials} setActive={openModule} />}
           {active === "clients" && userRole === "admin" && <div><Button variant="secondary" onClick={() => setActive("management")}>← Retour Gestion</Button><ClientSpecs specs={clientSpecs} items={clientSpecItems} paymentTerms={clientSpecPaymentTerms} paymentSchedules={clientPaymentSchedules} paymentScheduleItems={clientPaymentScheduleItems} projects={projects} refreshAll={refreshAll} /></div>}
           {active === "storekeeper" && userRole === "admin" && <Storekeeper projects={projects} materials={materials} invoices={invoices} returns={returns} refreshAll={refreshAll} />}
           {active === "projects" && <Projects projects={projects} photos={photos} docs={docs} notes={notes} materials={materials} vigilance={vigilance} invoices={invoices} revenues={revenues} returns={returns} employees={employees} links={links} planning={planning} refreshAll={refreshAll} />}
@@ -5093,31 +5091,18 @@ function Management({ openClients, projects, photos = [], docs = [], notes = [],
 
 
 function AccessSettings({ session }: any) {
-  const [managementCurrent, setManagementCurrent] = useState("");
-  const [managementNew, setManagementNew] = useState("");
-  const [managementConfirm, setManagementConfirm] = useState("");
-  const [employeesCurrent, setEmployeesCurrent] = useState("");
-  const [employeesNew, setEmployeesNew] = useState("");
-  const [employeesConfirm, setEmployeesConfirm] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
-
-  function resetPins() {
-    setManagementCurrent(""); setManagementNew(""); setManagementConfirm("");
-    setEmployeesCurrent(""); setEmployeesNew(""); setEmployeesConfirm("");
+  const [revision, setRevision] = useState(0);
+  function getPin(id:string) { return typeof window === "undefined" ? "" : localStorage.getItem("asb_pin_"+id) ?? (["management","employees"].includes(id)?"1234":""); }
+  function configure(id:string, remove:boolean) {
+    const current=getPin(id);
+    if(current && prompt("Code actuel")!==current) return;
+    if(remove) { if(!confirm("Retirer le code supplémentaire de cette rubrique ?"))return; localStorage.setItem("asb_pin_"+id,""); }
+    else { const next=prompt("Nouveau code (4 caractères minimum)"); if(next===null)return; if(next.length<4)return alert("Code trop court"); if(prompt("Confirmer le nouveau code")!==next)return alert("Confirmation incorrecte"); localStorage.setItem("asb_pin_"+id,next); }
+    setRevision(v=>v+1);
   }
-
-  function savePin(key: string, label: string, currentCode: string, newCode: string, confirmCode: string) {
-    const stored = localStorage.getItem(key) || "1234";
-    if (currentCode !== stored) return alert(`Code actuel ${label} incorrect.`);
-    if (!newCode || newCode.length < 4) return alert("Le nouveau code doit contenir au moins 4 caractères.");
-    if (newCode !== confirmCode) return alert("La confirmation ne correspond pas au nouveau code.");
-    localStorage.setItem(key, newCode);
-    resetPins();
-    alert(`Code d'accès ${label} modifié.`);
-  }
-
   async function changePassword(e: any) {
     e.preventDefault();
     if (!newPassword || newPassword.length < 6) return alert("Le nouveau mot de passe doit contenir au moins 6 caractères.");
@@ -5151,34 +5136,8 @@ function AccessSettings({ session }: any) {
       </form>
     </Card>
 
-    <div className="grid gap-5 xl:grid-cols-2">
-      <Card>
-        <h3 className="text-xl font-black">Code d'accès Gestion</h3>
-        <p className="mt-1 text-sm text-slate-500">Ce code protège l'accès au module Gestion.</p>
-        <div className="mt-4 grid gap-3">
-          <Field label="Code actuel"><Input type="password" value={managementCurrent} onChange={(e: any) => setManagementCurrent(e.target.value)} placeholder="Code actuel" /></Field>
-          <Field label="Nouveau code"><Input type="password" value={managementNew} onChange={(e: any) => setManagementNew(e.target.value)} placeholder="Nouveau code" /></Field>
-          <Field label="Confirmer le nouveau code"><Input type="password" value={managementConfirm} onChange={(e: any) => setManagementConfirm(e.target.value)} /></Field>
-          <Button onClick={() => savePin("asb_pin_management", "Gestion", managementCurrent, managementNew, managementConfirm)}>Enregistrer le code Gestion</Button>
-        </div>
-      </Card>
-
-      <Card>
-        <h3 className="text-xl font-black">Code d'accès Salariés</h3>
-        <p className="mt-1 text-sm text-slate-500">Ce code protège l'accès au module Salariés.</p>
-        <div className="mt-4 grid gap-3">
-          <Field label="Code actuel"><Input type="password" value={employeesCurrent} onChange={(e: any) => setEmployeesCurrent(e.target.value)} placeholder="Code actuel" /></Field>
-          <Field label="Nouveau code"><Input type="password" value={employeesNew} onChange={(e: any) => setEmployeesNew(e.target.value)} placeholder="Nouveau code" /></Field>
-          <Field label="Confirmer le nouveau code"><Input type="password" value={employeesConfirm} onChange={(e: any) => setEmployeesConfirm(e.target.value)} /></Field>
-          <Button onClick={() => savePin("asb_pin_employees", "Salariés", employeesCurrent, employeesNew, employeesConfirm)}>Enregistrer le code Salariés</Button>
-        </div>
-      </Card>
-    </div>
-
-    <Card className="bg-amber-50">
-      <h3 className="font-black text-amber-900">Information importante</h3>
-      <p className="mt-1 text-sm text-amber-900">Les codes internes Gestion/Salariés sont enregistrés sur le navigateur utilisé. Le mot de passe de connexion, lui, est modifié dans Supabase Auth.</p>
-    </Card>
+    <Card><h3 className="text-xl font-black">Protection des rubriques</h3><p className="text-sm text-slate-500">Code supplémentaire sur cet appareil uniquement.</p><div key={revision} className="mt-3 divide-y">{menu.map(m=>{const enabled=!!getPin(m.id);return <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><b>{m.title}</b><p className="text-xs text-slate-500">{enabled?"Code activé":"Sans code supplémentaire"}</p></div><div className="flex gap-2"><Button variant="secondary" onClick={()=>configure(m.id,false)}>{enabled?"Modifier":"Activer"}</Button>{enabled&&<Button variant="secondary" onClick={()=>configure(m.id,true)}>Désactiver</Button>}</div></div>})}</div></Card>
+    <Card className="bg-amber-50"><p className="text-sm text-amber-900">Ces codes sont des verrous d’interface locaux, pas une autorisation serveur. La connexion et les droits Supabase restent inchangés. Les réglages ne sont pas synchronisés entre appareils.</p></Card>
   </div>;
 }
 
