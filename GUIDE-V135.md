@@ -1,0 +1,2 @@
+# V135
+Exécuter supabase/schema-v135.sql dans SQL Editor avant publication GitHub. Les interventions sont modifiables depuis Prestations à réaliser : intitulé, équipe/dates, suppression complète (toutes dates du groupe). Les prestations associées conservent leurs commandes distinctes. La suppression est transactionnelle et exige confirmation. Les affectations restent gérées par la grille V134. Tester sur une intervention fictive avant usage réel.
