@@ -1,0 +1,2 @@
+# V134
+Grille d'affectation par équipe, clic cyclique, ajout à la demande, avertissement d'autre intervention (pas une validation des horaires), enregistrement des modifications. Prestations : bandeaux chantier, sections repliables, actions compactes. RPC V130/V131 conservées, aucun nouveau SQL. Tester sur Vercel avant production. Les dates restent celles des interventions ; pas de dates indépendantes par prestation. Compilation complète non vérifiée.
