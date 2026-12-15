@@ -1,0 +1,2 @@
+# V140
+Exécuter supabase/schema-v140.sql après V139, puis remplacer les fichiers du ZIP. Absences et congés sont stockés séparément du planning chantier, sans imputation financière. Les périodes incluent les week-ends ; les conflits bloquent la saisie sans effacer les interventions. Motifs et commentaires réservés à l'administration ; le salarié voit seulement ses dates et créneaux. Vue mensuelle : liste des absences sous le calendrier. Compilation et migration en production non testées.

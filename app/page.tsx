@@ -1,5 +1,6 @@
 "use client";
 
+import {useAbsences,AbsenceCard,AbsenceForm} from "./V140";
 import {TeamEditor} from "./V131";
 import {GroupTasks,Qualifications,qualifications,métiers} from "./V130";
 import { useEffect, useRef, useState } from "react";
@@ -1848,6 +1849,9 @@ function ProjectDetail({ project, photos, docs, notes, materials, vigilance, inv
 }
 
 function Planning({ projects, employees, links, planning, requests = [], refreshAll }: any) {
+  const abs=useAbsences();
+  const [absenceEdit,setAbsenceEdit]=useState<any>(null);
+  const absFor=(id:string,d:Date)=>abs.rows.filter(r=>r.employee_id===id&&r.start_date<=formatDate(d)&&r.end_date>=formatDate(d));
   const emptyForm = {
     project_id: "",
     employee_ids: [] as string[],
@@ -2201,7 +2205,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {projectEvents.map((e: any) => (
               <div key={e.id} className="rounded-3xl p-4 shadow-sm" style={{ background: projectColor(e.project_id), color: "#0f172a" }}>
-                <div className="text-lg font-black">{e.title}</div>
+                <div className="text-lg font-black">{projectNameLocal(e.project_id,e)}</div>
                 <div className="mt-1 text-sm opacity-90">{employeeName(e.employee_id)}</div>
                 <div className="mt-2 text-sm font-bold">{formatDisplayRange(e.start_date, e.end_date)}</div>
                 <div className="text-sm opacity-90">{e.start_time || ""}{e.end_time ? ` - ${e.end_time}` : ""}</div>
@@ -2218,7 +2222,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
     <div>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <Section title="Planning des équipes" subtitle="Une couleur = un chantier. Les salariés prennent automatiquement la couleur du chantier." />
-        <div className="flex flex-wrap gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={()=>openCreatePlanning()}>+ Créer planning</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant={view==="month"?"primary":"secondary"} onClick={()=>setView("month")}>Mois</Button><Button variant={view==="week"?"primary":"secondary"} onClick={()=>setView("week")}>Salariés</Button><Button variant={view==="sites"?"primary":"secondary"} onClick={()=>setView("sites")}>Chantiers</Button><Button variant={view==="tasks"?"primary":"secondary"} onClick={()=>setView("tasks")}>Prestations à réaliser</Button><Button onClick={()=>openCreatePlanning()}>+ Créer planning</Button><button className="rounded-lg bg-red-700 px-3 py-2 font-bold text-white" onClick={()=>setAbsenceEdit({kind:"absence"})}>+ Absence</button><button className="rounded-lg bg-amber-700 px-3 py-2 font-bold text-white" onClick={()=>setAbsenceEdit({kind:"leave"})}>+ Congés</button></div>
       </div>
 
 
@@ -2237,6 +2241,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
         </div>
       </Card>
 
+      {abs.error&&<p role="alert">Absences : {abs.error}</p>}{absenceEdit&&<AbsenceForm kind={absenceEdit.kind} row={absenceEdit.id?absenceEdit:null} employees={employees} date={formatDate(cursor)} close={()=>setAbsenceEdit(null)} reload={abs.reload}/>}
       {view==="tasks"&&<Prestations refresh={refreshAll} employees={employees} projects={projects} planning={planning} tasks={taskRows} start={formatDate(weekStart)} end={formatDate(addDays(weekStart,6))} employeeFilter={employeeFilter} search={search} reload={loadTasks}/>}
       {view==="month"&&<Card className="mb-5 overflow-hidden p-3 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2291,7 +2296,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                           onClick={() => setDetail(e.rows)}
                           className="absolute h-8 truncate rounded-md border border-black/10 px-2 text-left text-xs font-bold"
                           style={{ left, width, top, background: bg, color: textColor, boxShadow: "0 6px 14px rgba(15,23,42,.18)" }}
-                          title={`${projectNameLocal(e.project_id, e)} · ${e.title || "Planning"}${names ? ` · ${names}` : ""}`}
+                          title={`${projectNameLocal(e.project_id, e)} · Planning${names ? ` · ${names}` : ""}`}
                         >
                           {projectNameLocal(e.project_id, e)} · {e.employee_ids.length} sal. · {names}
                         </button>
@@ -2306,10 +2311,12 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
         </div>
       </Card>}
 
-      {(view==="week"||view==="sites")&&<div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[["Salariés planifiés",new Set(weekRows.map(p=>p.employee_id)).size],["Chantiers",siteIds.length],["Jours sans affectation",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>!eventsForEmployeeAndDate(e.id,d).length).length,0)],["Chevauchements potentiels",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>eventsForEmployeeAndDate(e.id,d).length>1).length,0)]].map(([label,n])=><div key={label} className="rounded-xl border bg-white p-4"><div className="text-xs font-bold text-slate-500">{label}</div><div className="text-2xl font-black text-slate-900">{n}</div></div>)}</div>}
-      {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)} · {p.title}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
+      {(view==="week"||view==="sites")&&<div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[["Salariés planifiés",new Set(weekRows.map(p=>p.employee_id)).size],["Chantiers",siteIds.length],["Jours sans affectation",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>!eventsForEmployeeAndDate(e.id,d).length&&!absFor(e.id,d).length).length,0)],["Chevauchements potentiels",orderedEmployees.reduce((n:number,e:any)=>n+shownDays.filter(d=>eventsForEmployeeAndDate(e.id,d).length>1).length,0)]].map(([label,n])=><div key={label} className="rounded-xl border bg-white p-4"><div className="text-xs font-bold text-slate-500">{label}</div><div className="text-2xl font-black text-slate-900">{n}</div></div>)}</div>}
+      {view==="sites"&&<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{siteIds.map(id=>{const rows=weekRows.filter(p=>p.project_id===id);return <button key={id} onClick={()=>setDetail(rows)} className="rounded-xl border bg-white p-4 text-left shadow-sm" style={{borderLeft:`6px solid ${projectColor(id)}`}}><div className="text-lg font-black">{projectNameLocal(id,rows[0])}</div><div className="text-sm text-slate-500">{new Set(rows.map(p=>p.employee_id)).size} salariés</div>{rows.map(p=><div key={p.id} className="mt-2 border-t pt-2 text-sm">{employeeName(p.employee_id)}<br/>{formatDisplayRange(p.start_date,p.end_date)}</div>)}</button>})}</div>}
       {view==="week"&&<div className="mb-2 flex justify-end"><label className="text-sm"><input type="checkbox" checked={weekends} onChange={e=>setWeekends(e.target.checked)}/> Afficher les week-ends</label><span className="ml-4 text-xs text-slate-500">Glisser une carte pour déplacer · ↔ Fin pour ajuster la durée</span></div>}
-      {view==="week"&&<div className="space-y-3 lg:hidden"><div className="grid grid-cols-7 gap-1">{week.map((d,i)=><button key={i} onClick={()=>setMobileDay(i)} className={`rounded-lg border py-3 text-xs ${mobileDay===i?"bg-slate-900 text-white":"bg-white"}`}>{d.toLocaleDateString("fr-FR",{weekday:"short"})}<br/><b>{d.getDate()}</b></button>)}</div>{Array.from(new Set<string>(eventsForDate(week[mobileDay]).filter(p=>orderedEmployees.some(e=>e.id===p.employee_id)).map(p=>p.project_id))).map(id=>{const rows=eventsForDate(week[mobileDay]).filter(p=>p.project_id===id&&orderedEmployees.some(e=>e.id===p.employee_id));return <div key={id} className="rounded-xl border bg-white p-3" style={{borderLeft:`5px solid ${projectColor(id)}`}}><h3 className="font-black">{projectNameLocal(id,rows[0])}</h3>{rows.map(p=><button key={p.id} className="block w-full border-t py-3 text-left" onClick={()=>setDetail([{...p,selectedDay:formatDate(week[mobileDay])}])}>{employeeName(p.employee_id)} · {p.title}<br/><small>{p.start_time?`${p.start_time.slice(0,5)} – ${p.end_time?.slice(0,5)||""}`:"Journée"} · Modifier / Prestations</small></button>)}</div>})}<div className="rounded-xl border bg-white p-3"><b>Salariés sans affectation</b>{orderedEmployees.filter(e=>!planning.some((p:any)=>p.employee_id===e.id&&p.start_date<=formatDate(week[mobileDay])&&(p.end_date||p.start_date)>=formatDate(week[mobileDay]))).map(e=><button key={e.id} className="block w-full border-t py-3 text-left" onClick={()=>openCreatePlanning(e.id,formatDate(week[mobileDay]))}>+ {employeeName(e.id)}</button>)}</div></div>}
+      {view==="week"&&<div className="space-y-3 lg:hidden"><div className="grid grid-cols-7 gap-1">{week.map((d,i)=><button key={i} onClick={()=>setMobileDay(i)} className={`rounded-lg border py-3 text-xs ${mobileDay===i?"bg-slate-900 text-white":"bg-white"}`}>{d.toLocaleDateString("fr-FR",{weekday:"short"})}<br/><b>{d.getDate()}</b></button>)}</div>{Array.from(new Set<string>(eventsForDate(week[mobileDay]).filter(p=>orderedEmployees.some(e=>e.id===p.employee_id)).map(p=>p.project_id))).map(id=>{const rows=eventsForDate(week[mobileDay]).filter(p=>p.project_id===id&&orderedEmployees.some(e=>e.id===p.employee_id));return <div key={id} className="rounded-xl border bg-white p-3" style={{borderLeft:`5px solid ${projectColor(id)}`}}><h3 className="font-black">{projectNameLocal(id,rows[0])}</h3>{rows.map(p=><button key={p.id} className="block w-full border-t py-3 text-left" onClick={()=>setDetail([{...p,selectedDay:formatDate(week[mobileDay])}])}>{employeeName(p.employee_id)}<br/><small>{p.start_time?`${p.start_time.slice(0,5)} – ${p.end_time?.slice(0,5)||""}`:"Journée"} · Modifier / Prestations</small></button>)}</div>})}<div className="rounded-xl border bg-white p-3"><b>Salariés sans affectation</b>{orderedEmployees.filter(e=>!absFor(e.id,week[mobileDay]).length&&!planning.some((p:any)=>p.employee_id===e.id&&p.start_date<=formatDate(week[mobileDay])&&(p.end_date||p.start_date)>=formatDate(week[mobileDay]))).map(e=><button key={e.id} className="block w-full border-t py-3 text-left" onClick={()=>openCreatePlanning(e.id,formatDate(week[mobileDay]))}>+ {employeeName(e.id)}</button>)}</div></div>}
+      {view==="week"&&<div className="space-y-2 lg:hidden">{orderedEmployees.flatMap(e=>absFor(e.id,week[mobileDay]).map(r=><div key={r.id}><b>{employeeName(e.id)}</b><AbsenceCard row={r} onEdit={()=>setAbsenceEdit(r)}/></div>))}</div>}
+      {view==="month"&&<div className="grid gap-2 md:grid-cols-3">{abs.rows.filter(r=>r.start_date<=formatDate(new Date(cursor.getFullYear(),cursor.getMonth()+1,0))&&r.end_date>=formatDate(new Date(cursor.getFullYear(),cursor.getMonth(),1))&&orderedEmployees.some(e=>e.id===r.employee_id)).map(r=><div key={r.id}><b>{employeeName(r.employee_id)} · {formatDisplayRange(r.start_date,r.end_date)}</b><AbsenceCard row={r} onEdit={()=>setAbsenceEdit(r)}/></div>)}</div>}
       {view==="week"&&<div className="hidden overflow-auto max-h-[72vh] rounded-xl border bg-white shadow-sm lg:block">
         <div className="min-w-[850px]">
           <div className="sticky top-0 z-20 grid border-b bg-slate-50" style={{gridTemplateColumns:`160px repeat(${shownDays.length},minmax(0,1fr))`}}>
@@ -2333,6 +2340,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                 return (
                   <div key={`${emp.id}-${formatDate(day)}`} onDragOver={ev=>{ev.preventDefault();ev.dataTransfer.dropEffect="move"}} onDrop={ev=>{ev.preventDefault();void dropPlan(emp.id,day)}} className="min-h-14 border-l p-1">
                     <div className="space-y-1">
+                      {absFor(emp.id,day).map(r=><AbsenceCard key={r.id} row={r} onEdit={()=>setAbsenceEdit(r)}/>)}
                       <button type="button" className="text-xs text-slate-500 hover:underline" onClick={()=>openCreatePlanning(emp.id,formatDate(day))}>+ Intervention</button>{dayEvents.some((a:any,i:number)=>dayEvents.slice(i+1).some((b:any)=>planningOverlap(a,b)))&&<div className="text-xs font-bold text-amber-700">⚠ Chevauchement possible</div>}
                       {[...dayEvents].sort((a:any,b:any)=>(a.start_time||"").localeCompare(b.start_time||"")).map((e: any) => {
                         const bg = projectColor(e.project_id);
@@ -2341,7 +2349,7 @@ function Planning({ projects, employees, links, planning, requests = [], refresh
                           <div key={e.id} draggable={!moving} onDragStart={ev=>{ev.dataTransfer.setData("text/plain",e.id);dragRef.current={id:e.id,anchor:formatDate(day),resize:false,whole:ev.shiftKey};ev.dataTransfer.effectAllowed="move"}} onDragEnd={()=>dragRef.current=null} className="cursor-grab rounded-lg border border-black/10 p-2 text-left" style={{ background: bg, color: textColor }}>
                             <button type="button" onClick={() => setDetail([{...e,selectedDay:formatDate(day)}])} className="block w-full text-left">
                               <div className="text-sm font-black leading-tight">{projectNameLocal(e.project_id, e)}</div>
-                              <div className="mt-1 text-xs opacity-90">{e.title}</div>
+                              {!e.start_time&&!e.end_time&&<div className="text-xs">Journée entière</div>}
                               
                               {(e.start_time || e.end_time) && <div className="mt-2 text-xs font-black">{e.start_time || ""}{e.end_time ? ` - ${e.end_time}` : ""}</div>}
                             </button>
