@@ -32,7 +32,7 @@ export function Textarea({ className = "", ...props }: any) {
 }
 
 export function Section({ title, subtitle }: any) {
-  return <div className="mb-5"><h2 className="text-2xl font-black">{title}</h2>{subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}</div>;
+  return <div className="mb-5"><h2 className="text-2xl font-black">{title}</h2></div>;
 }
 
 export function Badge({ children, tone = "slate" }: any) {
