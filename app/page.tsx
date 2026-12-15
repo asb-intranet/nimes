@@ -58,8 +58,8 @@ function cleanFileName(name: string) {
   return `${Date.now()}-${cleaned || "fichier"}${extension ? "." + extension.toLowerCase() : ""}`;
 }
 
-async function uploadFile(bucket: string, file: File) {
-  const path = cleanFileName(file.name);
+async function uploadFile(bucket: string, file: File, prefix = "") {
+  const path = prefix + cleanFileName(file.name);
   const { error } = await supabase.storage.from(bucket).upload(path, file);
   if (error) throw error;
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
@@ -353,7 +353,7 @@ export default function Page() {
     );
   }
 
-  if (userRole === "employee") return <EmployeePortal logout={signOut}/>;
+  if (userRole === "employee") return <EmployeePortal logout={signOut} storeModule={<EmployeeStorekeeper/>}/>;
   if (userRole !== "admin") return <main className="p-8">Accès non autorisé. Vérifiez la migration V113 et votre compte. <Button onClick={signOut}>Déconnexion</Button></main>;
   return (
     <div className="asb-shell min-h-screen bg-slate-50 text-slate-900">
@@ -3211,7 +3211,22 @@ function EarthworkDetail({ item, photos, docs, notes, materials, vigilance, plan
   );
 }
 
-function Storekeeper({ projects, materials, invoices = [], returns = [], refreshAll }: any) {
+function EmployeeStorekeeper() {
+  const [data,setData]=useState<any>(null);
+  const [error,setError]=useState("");
+  async function refreshAll(){
+    const [p,m,i,r]=await Promise.all([supabase.rpc("asb_store_projects"),supabase.from("project_materials").select("*").order("created_at",{ascending:false}),supabase.from("project_invoices").select("*").order("invoice_date",{ascending:false}),supabase.from("merchandise_returns").select("*").order("return_date",{ascending:false})]);
+    const err=[p,m,i,r].find(x=>x.error)?.error;
+    if(err){setError(err.message);return;}
+    setError("");setData({projects:p.data||[],materials:m.data||[],invoices:i.data||[],returns:r.data||[]});
+  }
+  useEffect(()=>{refreshAll()},[]);
+  if(error)return <div role="alert">{error}<Button onClick={refreshAll}>Réessayer</Button></div>;
+  if(!data)return <div>Chargement du magasinier…</div>;
+  return <Storekeeper {...data} refreshAll={refreshAll} employeeMode/>;
+}
+
+function Storekeeper({ projects, materials, invoices = [], returns = [], refreshAll, employeeMode = false }: any) {
   const [editingItem, setEditingItem] = useState<any>(null);
   const [form, setForm] = useState({ title: "", content: "" });
   const [createForm, setCreateForm] = useState({ project_id: "", title: "", content: "", priority: "normale" });
@@ -3237,7 +3252,7 @@ function Storekeeper({ projects, materials, invoices = [], returns = [], refresh
 
     if (createFile) {
       const bucket = createFile.type?.startsWith("image/") ? "photos" : "documents";
-      attachment_url = await uploadFile(bucket, createFile);
+      attachment_url = await uploadFile(bucket, createFile, employeeMode ? "magasinier/" : "");
       attachment_type = createFile.type?.startsWith("image/") ? "photo" : "document";
     }
 
@@ -3292,7 +3307,7 @@ function Storekeeper({ projects, materials, invoices = [], returns = [], refresh
     if (!file) return;
     try {
       const bucket = file.type?.startsWith("image/") ? "photos" : "documents";
-      const attachment_url = await uploadFile(bucket, file);
+      const attachment_url = await uploadFile(bucket, file, employeeMode ? "magasinier/" : "");
       const attachment_type = file.type?.startsWith("image/") ? "photo" : "document";
       const { error } = await supabase.from("project_materials").update({ attachment_url, attachment_type }).eq("id", item.id);
       if (error) throw error;
@@ -3394,11 +3409,11 @@ function Storekeeper({ projects, materials, invoices = [], returns = [], refresh
           </div>
         </div>
       )}
-      <Section title="Magasinier" subtitle="V37 — création rapide avec TVA obligatoire : facture achat HT/TVA/TTC + retour HT/TVA/TTC." />
+      <Section title="Magasinier"  />
       <div className="mb-4 flex flex-wrap gap-2">
         <Button onClick={() => { setShowCreateMaterial(!showCreateMaterial); setShowInvoiceForm(false); setShowReturnForm(false); setEditingItem(null); }}>{showCreateMaterial ? "Fermer création matériel" : "+ Créer matériel à prévoir"}</Button>
         <Button variant="green" onClick={() => { setShowInvoiceForm(!showInvoiceForm); setShowCreateMaterial(false); setShowReturnForm(false); setEditingItem(null); }}>{showInvoiceForm ? "Fermer création facture" : "+ Créer facture"}</Button>
-        <Button variant="amber" onClick={() => { setShowReturnForm(!showReturnForm); setShowCreateMaterial(false); setShowInvoiceForm(false); setEditingItem(null); }}>{showReturnForm ? "Fermer création retour" : "+ Créer retour"}</Button>
+        <Button variant="amber" onClick={() => { setShowReturnForm(!showReturnForm); setShowCreateMaterial(false); setShowInvoiceForm(false); setEditingItem(null); }}>{showReturnForm ? "Fermer création retour" : "+ Créer avoir / retour"}</Button>
         {(showCreateMaterial || showInvoiceForm || showReturnForm || editingItem) && <Button variant="secondary" onClick={() => { setShowCreateMaterial(false); setShowInvoiceForm(false); setShowReturnForm(false); setEditingItem(null); }}>← Retour</Button>}
       </div>
 
@@ -3463,7 +3478,7 @@ function Storekeeper({ projects, materials, invoices = [], returns = [], refresh
       {showReturnForm && <Card className="mb-6 border-l-8 border-purple-500 bg-purple-50">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-2xl font-black text-purple-950">Créer retour marchandise</h3>
+            <h3 className="text-2xl font-black text-purple-950">Créer avoir / retour marchandise</h3>
             <p className="mt-1 text-sm text-purple-900/70">Retour attribuable à un chantier, sans obligation.</p>
           </div>
           <Button type="button" variant="secondary" onClick={() => setShowReturnForm(false)}>Retour</Button>
@@ -3583,7 +3598,7 @@ function Storekeeper({ projects, materials, invoices = [], returns = [], refresh
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-xl font-black text-purple-950">↩️ Retours marchandise</h3>
-            <p className="mt-1 text-sm text-purple-900/70">Le bouton + Créer retour ouvre maintenant le formulaire directement en haut de page.</p>
+            <p className="mt-1 text-sm text-purple-900/70">Le bouton + Créer avoir / retour ouvre maintenant le formulaire directement en haut de page.</p>
           </div>
         </div>
         <div className="mt-4 space-y-2">
